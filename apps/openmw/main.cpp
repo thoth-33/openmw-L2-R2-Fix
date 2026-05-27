@@ -164,15 +164,24 @@ bool parseOptions(int argc, char** argv, OMW::Engine& engine, Files::Configurati
 
     // other settings
     auto fallbackMap = variables["fallback"].as<Fallback::FallbackMap>().mMap;
-    if (Settings::gui().mXboxStyledFonts)
+    if (Settings::gui().mEnableFallbackFonts)
     {
-        fallbackMap["Fonts_Font_0"] = "MontserratMedium";
-        fallbackMap["Fonts_Font_1"] = "MontserratSemiBold";
+        fallbackMap["Fonts_Font_0"] = "magic_cards_regular";
+        fallbackMap["Fonts_Font_1"] = "magic_cards_regular";
+        fallbackMap["Fonts_Font_2"] = "daedric_font";
     }
     else
     {
-        fallbackMap["Fonts_Font_0"] = "MysticCards";
-        fallbackMap["Fonts_Font_1"] = "MysticCards";
+        if (Settings::gui().mXboxStyledFonts)
+        {
+            fallbackMap["Fonts_Font_0"] = "MontserratMedium";
+            fallbackMap["Fonts_Font_1"] = "MontserratSemiBold";
+        }
+        else
+        {
+            fallbackMap["Fonts_Font_0"] = "MysticCards";
+            fallbackMap["Fonts_Font_1"] = "MysticCards";
+        }
     }
     Fallback::Map::init(fallbackMap);
     engine.setSoundUsage(!variables["no-sound"].as<bool>());

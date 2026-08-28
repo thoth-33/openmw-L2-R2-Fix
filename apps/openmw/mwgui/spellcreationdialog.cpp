@@ -121,7 +121,7 @@ namespace MWGui
             if (!highlightParent)
                 highlightParent = mMainWidget;
             mControllerFocusHighlight = highlightParent->createWidget<MyGUI::Widget>(
-                "ControllerHighlight", MyGUI::IntCoord(0, 0, 0, 0), MyGUI::Align::Default);
+                getControllerHighlightSkin(), MyGUI::IntCoord(0, 0, 0, 0), MyGUI::Align::Default);
             mControllerFocusHighlight->setNeedMouseFocus(false);
             mControllerFocusHighlight->setDepth(1);
             mControllerFocusHighlight->setVisible(false);
@@ -784,7 +784,7 @@ namespace MWGui
             if (!highlightParent)
                 highlightParent = mMainWidget;
             mControllerFocusHighlight = highlightParent->createWidget<MyGUI::Widget>(
-                "ControllerHighlight", MyGUI::IntCoord(0, 0, 0, 0), MyGUI::Align::Default);
+                getControllerHighlightSkin(), MyGUI::IntCoord(0, 0, 0, 0), MyGUI::Align::Default);
             mControllerFocusHighlight->setNeedMouseFocus(false);
             mControllerFocusHighlight->setDepth(1);
             mControllerFocusHighlight->setVisible(false);
@@ -1051,13 +1051,6 @@ namespace MWGui
         else
             setControllerEffectsFocus(false);
         winMgr->setKeyFocusWidget(widget);
-        if (Settings::gui().mControllerMenus)
-        {
-            // Spell creation is fully controller-driven; keep the cursor hidden.
-            winMgr->setCursorVisible(false);
-            // Keep the hidden mouse aligned with controller focus so stale hover styles/tooltips don't stick.
-            MWBase::Environment::get().getInputManager()->warpMouseToWidget(widget);
-        }
         updateControllerFocusHighlight();
     }
 
@@ -1074,8 +1067,6 @@ namespace MWGui
         {
             winMgr->setControllerTooltipVisible(Settings::gui().mControllerTooltips);
         }
-        if (Settings::gui().mControllerMenus)
-            winMgr->setCursorVisible(false);
 
         updateControllerFocusHighlight();
     }
@@ -1186,7 +1177,7 @@ namespace MWGui
             ++i;
         }
         if (Settings::gui().mControllerMenus)
-            mAvailableEffectsList->setProperty("ControllerHighlightSkin", "ControllerHighlight");
+            mAvailableEffectsList->setProperty("ControllerHighlightSkin", getControllerHighlightSkin());
         else
             mAvailableEffectsList->setProperty("ControllerHighlightSkin", "");
 
@@ -1369,8 +1360,8 @@ namespace MWGui
             MyGUI::Widget* highlight = nullptr;
             if (Settings::gui().mControllerMenus)
             {
-                highlight = mUsedEffectsView->createWidget<MyGUI::Widget>(
-                    "ControllerHighlight", MyGUI::IntCoord(0, 0, viewWidth, minEffectHeight), MyGUI::Align::Default);
+                highlight = mUsedEffectsView->createWidget<MyGUI::Widget>(getControllerHighlightSkin(),
+                    MyGUI::IntCoord(0, 0, viewWidth, minEffectHeight), MyGUI::Align::Default);
                 highlight->setNeedMouseFocus(false);
                 highlight->setDepth(1);
                 highlight->setVisible(false);

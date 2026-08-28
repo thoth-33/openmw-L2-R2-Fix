@@ -43,14 +43,17 @@ namespace Launcher
         void slotShadowDistLimitToggled(bool checked);
         void slotDistantLandToggled(bool checked);
         void slotControllerMenusToggled(bool checked);
+        void slotXboxSplashScreensToggled(bool checked);
         void slotOpenFile(QTreeWidgetItem* item);
 
     private:
         bool applyRecommendedScalingDefaults(int width, int height);
         void setScalingValues(double interfaceScaling, double dialogueScaling, double settingsScaling);
+        void setCustomScalingControlsEnabled(bool enabled);
         void adjustCustomScaleWithInterfaceDelta(QDoubleSpinBox* spinBox, double delta) const;
         void clampCustomScale(QDoubleSpinBox* spinBox, double value);
         void populateLoadedConfigs();
+        void populateFontSelectors();
 
         const Files::ConfigurationManager& mCfgMgr;
 
@@ -69,6 +72,7 @@ namespace Launcher
          * @param filePaths the file paths of the content files to be examined
          */
         void loadCellsForAutocomplete(QStringList filePaths);
+        QStringList collectOmwFontNames() const;
     };
 }
 #endif

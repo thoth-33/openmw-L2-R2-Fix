@@ -3,6 +3,7 @@
 #include <cmath>
 
 #include <MyGUI_Button.h>
+#include <MyGUI_EditBox.h>
 #include <MyGUI_InputManager.h>
 
 #include <SDL.h>
@@ -10,6 +11,8 @@
 #include <components/debug/debuglog.hpp>
 #include <components/esm/refid.hpp>
 #include <components/files/conversion.hpp>
+#include <components/lua_ui/util.hpp>
+#include <components/lua_ui/widget.hpp>
 #include <components/sdlutil/sdlmappings.hpp>
 #include <components/settings/values.hpp>
 
@@ -117,6 +120,65 @@ namespace
             || mode == MWGui::GM_Barter;
     }
 
+    bool isLuaWidget(MyGUI::Widget* widget)
+    {
+        for (MyGUI::Widget* current = widget; current != nullptr; current = current->getParent())
+        {
+            if (dynamic_cast<LuaUi::WidgetExtension*>(current) != nullptr)
+                return true;
+        }
+        return false;
+    }
+
+    bool isLuaMenuVisible()
+    {
+        MyGUI::InputManager& input = MyGUI::InputManager::getInstance();
+        return LuaUi::isAnyMenuElementVisible() || isLuaWidget(input.getKeyFocusWidget())
+            || isLuaWidget(input.getMouseFocusWidget());
+    }
+
+    LuaUi::WidgetExtension* findLuaWidget(MyGUI::Widget* widget)
+    {
+        for (MyGUI::Widget* current = widget; current != nullptr; current = current->getParent())
+        {
+            if (auto* luaWidget = dynamic_cast<LuaUi::WidgetExtension*>(current))
+                return luaWidget;
+        }
+        return nullptr;
+    }
+
+    bool isLuaTextInputFocused()
+    {
+        MyGUI::InputManager& input = MyGUI::InputManager::getInstance();
+        if (LuaUi::WidgetExtension* luaWidget = findLuaWidget(input.getMouseFocusWidget()))
+            return luaWidget->isTextInput();
+        if (LuaUi::WidgetExtension* luaWidget = findLuaWidget(input.getKeyFocusWidget()))
+            return luaWidget->isTextInput();
+        return false;
+    }
+
+    bool shouldUseGamepadCursorClick(MWBase::WindowManager* winMgr, bool gamepadGuiCursorEnabled)
+    {
+        bool cursorAllowed = gamepadGuiCursorEnabled;
+        if (Settings::gui().mControllerMenus && winMgr->isGuiMode())
+        {
+            MWGui::WindowBase* topWin = winMgr->getActiveControllerWindow();
+            if (topWin && topWin->isVisible())
+            {
+                const bool settingsCursorOverride
+                    = winMgr->isSettingsWindowVisible() && !MyGUI::InputManager::getInstance().isModalAny();
+                cursorAllowed = settingsCursorOverride ? true : topWin->isGamepadCursorAllowed();
+            }
+        }
+        return cursorAllowed && winMgr->getCursorVisible();
+    }
+
+    bool shouldSuppressLuaControllerA(MWBase::WindowManager* winMgr, bool gamepadGuiCursorEnabled, int button)
+    {
+        return button == SDL_CONTROLLER_BUTTON_A && shouldUseGamepadCursorClick(winMgr, gamepadGuiCursorEnabled)
+            && winMgr->isGuiMode() && isLuaMenuVisible();
+    }
+
     bool usesTriggerScroll(MWGui::WindowBase* window, MWBase::WindowManager* winMgr)
     {
         if (!window || !window->isVisible())
@@ -145,9 +207,14 @@ namespace
         Auto,
         Steam,
         Xbox,
+        XboxClassic,
         Playstation,
         Switch,
         Gamecube,
+        SteamMonochrome,
+        XboxMonochrome,
+        PlaystationMonochrome,
+        SwitchMonochrome,
     };
 
     ControllerIconStyle getControllerIconStyle()
@@ -157,12 +224,22 @@ namespace
             return ControllerIconStyle::Steam;
         if (style == "xbox")
             return ControllerIconStyle::Xbox;
+        if (style == "xbox_classic")
+            return ControllerIconStyle::XboxClassic;
         if (style == "playstation")
             return ControllerIconStyle::Playstation;
         if (style == "switch")
             return ControllerIconStyle::Switch;
         if (style == "gamecube")
             return ControllerIconStyle::Gamecube;
+        if (style == "steam_monochrome")
+            return ControllerIconStyle::SteamMonochrome;
+        if (style == "xbox_monochrome")
+            return ControllerIconStyle::XboxMonochrome;
+        if (style == "playstation_monochrome")
+            return ControllerIconStyle::PlaystationMonochrome;
+        if (style == "switch_monochrome")
+            return ControllerIconStyle::SwitchMonochrome;
         return ControllerIconStyle::Auto;
     }
 }
@@ -359,7 +436,8 @@ namespace MWInput
             mIgnoreGuiCursorUntilRelease = false;
 
         const bool settingsVisible = winMgr->isSettingsWindowVisible();
-        const bool allowGuiMouseInThisContext = (mGamepadGuiCursorEnabled || settingsVisible);
+        const bool luaMenuVisible = isLuaMenuVisible();
+        const bool allowGuiMouseInThisContext = (mGamepadGuiCursorEnabled || settingsVisible || luaMenuVisible);
 
         const bool allowJoystickDpadInMode
             = !isCharGenMouseAllowed(winMgr->getMode()) || winMgr->isVirtualKeyboardVisible();
@@ -376,7 +454,7 @@ namespace MWInput
             {
                 if (topWin->isVisible())
                 {
-                    if (mJoystickLastUsed && !topWin->isGamepadCursorAllowed())
+                    if (mJoystickLastUsed && !topWin->isGamepadCursorAllowed() && !luaMenuVisible)
                     {
                         winMgr->setCursorActive(false);
                         winMgr->setCursorVisible(false);
@@ -553,6 +631,9 @@ namespace MWInput
             {
                 mMouseManager->injectMouseMove(xMove, yMove, mouseWheelMove);
                 mMouseManager->warpMouse();
+                // This branch treats joystick motion as cursor motion, so it must also
+                // restore visibility in engines where active/visible are tracked separately.
+                winMgr->setCursorVisible(true);
                 winMgr->setCursorActive(true);
             }
         }
@@ -576,10 +657,10 @@ namespace MWInput
         if (!Settings::input().mEnableController || mBindingsManager->isDetectingBindingState())
             return;
 
+        MWBase::WindowManager* winMgr = MWBase::Environment::get().getWindowManager();
         if (arg.button == SDL_CONTROLLER_BUTTON_LEFTSHOULDER || arg.button == SDL_CONTROLLER_BUTTON_RIGHTSHOULDER)
         {
-            MWBase::WindowManager* winMgr = MWBase::Environment::get().getWindowManager();
-            if (winMgr->isGuiMode() && isInventoryMode(winMgr->getMode()))
+            if (!winMgr->isVirtualKeyboardVisible() && winMgr->isGuiMode() && isInventoryMode(winMgr->getMode()))
             {
                 bool& held
                     = (arg.button == SDL_CONTROLLER_BUTTON_LEFTSHOULDER) ? mLeftShoulderHeld : mRightShoulderHeld;
@@ -590,8 +671,25 @@ namespace MWInput
         }
 
         mLastControllerDeviceId = deviceID;
-        MWBase::Environment::get().getLuaManager()->inputEvent(
-            { MWBase::LuaManager::InputEvent::ControllerPressed, arg.button });
+        if (winMgr->isVirtualKeyboardVisible() && gamepadToGuiControl(arg))
+        {
+            mJoystickLastUsed = true;
+            return;
+        }
+
+        if (arg.button == SDL_CONTROLLER_BUTTON_RIGHTSTICK
+            && !MWBase::Environment::get().getInputManager()->controlsDisabled() && isLuaTextInputFocused()
+            && winMgr->toggleVirtualKeyboard())
+        {
+            mJoystickLastUsed = true;
+            return;
+        }
+
+        if (!shouldSuppressLuaControllerA(winMgr, mGamepadGuiCursorEnabled, arg.button))
+        {
+            MWBase::Environment::get().getLuaManager()->inputEvent(
+                { MWBase::LuaManager::InputEvent::ControllerPressed, arg.button });
+        }
 
         mJoystickLastUsed = true;
 
@@ -613,12 +711,13 @@ namespace MWInput
             mGuiNavHoldTime = 0.f;
             mGuiNavRepeatTime = 0.f;
         }
-        if (MWBase::Environment::get().getWindowManager()->isGuiMode())
+        if (winMgr->isGuiMode())
         {
+            const bool useGamepadCursorClick = shouldUseGamepadCursorClick(winMgr, mGamepadGuiCursorEnabled);
             if (gamepadToGuiControl(arg))
                 return;
 
-            if (mGamepadGuiCursorEnabled)
+            if (useGamepadCursorClick)
             {
                 // Temporary mouse binding until keyboard controls are available:
                 if (arg.button == SDL_CONTROLLER_BUTTON_A) // We'll pretend that A is left click.
@@ -630,8 +729,19 @@ namespace MWInput
                         = kSoftwareMouseFocusAssistSize - 1 - kSoftwareMouseFocusAssistLeft;
                     constexpr int kSoftwareMouseFocusAssistDown
                         = kSoftwareMouseFocusAssistSize - 1 - kSoftwareMouseFocusAssistUp;
+                    const bool luaMenuVisible = isLuaMenuVisible();
+                    if (luaMenuVisible)
+                    {
+                        mMouseManager->injectMouseMove(0.f, 0.f, 0.f);
+                        MyGUI::InputManager& input = MyGUI::InputManager::getInstance();
+                        LuaUi::WidgetExtension* mouseLuaWidget = findLuaWidget(input.getMouseFocusWidget());
+                        LuaUi::WidgetExtension* keyLuaWidget = findLuaWidget(input.getKeyFocusWidget());
+                        if (mouseLuaWidget && mouseLuaWidget->isTextInput() && mouseLuaWidget != keyLuaWidget)
+                            input.setKeyFocusWidget(nullptr);
+                    }
+
                     const bool useFocusAssist
-                        = Settings::input().mEnableSoftwareMouse && Settings::gui().mControllerMenus;
+                        = Settings::input().mEnableSoftwareMouse && Settings::gui().mControllerMenus && !luaMenuVisible;
                     bool mousePressSuccess = useFocusAssist
                         ? mMouseManager->injectMouseButtonPressWithFocusAssist(SDL_BUTTON_LEFT,
                             kSoftwareMouseFocusAssistLeft, kSoftwareMouseFocusAssistUp, kSoftwareMouseFocusAssistRight,
@@ -672,10 +782,22 @@ namespace MWInput
         }
 
         mLastControllerDeviceId = deviceID;
+        if (arg.button == SDL_CONTROLLER_BUTTON_LEFTSHOULDER)
+            mLeftShoulderHeld = false;
+        else if (arg.button == SDL_CONTROLLER_BUTTON_RIGHTSHOULDER)
+            mRightShoulderHeld = false;
+
         if (Settings::input().mEnableController)
         {
-            MWBase::Environment::get().getLuaManager()->inputEvent(
-                { MWBase::LuaManager::InputEvent::ControllerReleased, arg.button });
+            MWBase::WindowManager* winMgr = MWBase::Environment::get().getWindowManager();
+            if (winMgr->isVirtualKeyboardVisible())
+                return;
+
+            if (!shouldSuppressLuaControllerA(winMgr, mGamepadGuiCursorEnabled, arg.button))
+            {
+                MWBase::Environment::get().getLuaManager()->inputEvent(
+                    { MWBase::LuaManager::InputEvent::ControllerReleased, arg.button });
+            }
         }
 
         if (MWBase::Environment::get().getInputManager()->controlsDisabled())
@@ -689,10 +811,6 @@ namespace MWInput
             return;
 
         mJoystickLastUsed = true;
-        if (arg.button == SDL_CONTROLLER_BUTTON_LEFTSHOULDER)
-            mLeftShoulderHeld = false;
-        else if (arg.button == SDL_CONTROLLER_BUTTON_RIGHTSHOULDER)
-            mRightShoulderHeld = false;
         if (MWBase::Environment::get().getWindowManager()->isGuiMode() && Settings::gui().mControllerMenus)
         {
             if (arg.button == SDL_CONTROLLER_BUTTON_LEFTSHOULDER || arg.button == SDL_CONTROLLER_BUTTON_RIGHTSHOULDER)
@@ -728,12 +846,24 @@ namespace MWInput
         }
         if (MWBase::Environment::get().getWindowManager()->isGuiMode())
         {
-            if (mGamepadGuiCursorEnabled && (!Settings::gui().mControllerMenus || mGamepadMousePressed))
+            if ((shouldUseGamepadCursorClick(MWBase::Environment::get().getWindowManager(), mGamepadGuiCursorEnabled)
+                    && !Settings::gui().mControllerMenus)
+                || mGamepadMousePressed)
             {
                 // Temporary mouse binding until keyboard controls are available:
                 if (arg.button == SDL_CONTROLLER_BUTTON_A) // We'll pretend that A is left click.
                 {
                     bool mousePressSuccess = mMouseManager->injectMouseButtonRelease(SDL_BUTTON_LEFT);
+                    if (isLuaMenuVisible())
+                    {
+                        mMouseManager->injectMouseMove(0.f, 0.f, 0.f);
+                        MyGUI::InputManager& input = MyGUI::InputManager::getInstance();
+                        if (LuaUi::WidgetExtension* luaWidget = findLuaWidget(input.getMouseFocusWidget()))
+                        {
+                            if (luaWidget->isTextInput())
+                                input.setKeyFocusWidget(luaWidget->keyboardTargetEdit());
+                        }
+                    }
                     mGamepadMousePressed = false;
                     if (mBindingsManager->isDetectingBindingState()) // If the player just triggered binding, don't let
                                                                      // button release bind.
@@ -794,6 +924,7 @@ namespace MWInput
     bool ControllerManager::gamepadToGuiControl(const SDL_ControllerButtonEvent& arg)
     {
         MWBase::WindowManager* winMgr = MWBase::Environment::get().getWindowManager();
+        const bool useGamepadCursorClick = shouldUseGamepadCursorClick(winMgr, mGamepadGuiCursorEnabled);
 
         if (Settings::gui().mControllerMenus)
         {
@@ -801,12 +932,16 @@ namespace MWInput
             if (arg.button == SDL_CONTROLLER_BUTTON_START && winMgr->isVirtualKeyboardVisible())
                 return true;
 
+            if (arg.button == SDL_CONTROLLER_BUTTON_RIGHTSTICK && isLuaTextInputFocused()
+                && winMgr->toggleVirtualKeyboard())
+                return true;
+
+            bool treatAsMouse = winMgr->getCursorVisible();
             MWGui::WindowBase* topWin = winMgr->getActiveControllerWindow();
             const bool mapWindowActive = dynamic_cast<MWGui::MapWindow*>(topWin) != nullptr;
             const bool isMapDpad = mapWindowActive && isDpadButton(arg.button);
 
             // Update cursor state.
-            bool treatAsMouse = winMgr->getCursorVisible();
             if (!isMapDpad)
                 winMgr->setCursorActive(false);
 
@@ -827,6 +962,8 @@ namespace MWInput
                 const bool settingsCursorOverride
                     = winMgr->isSettingsWindowVisible() && !MyGUI::InputManager::getInstance().isModalAny();
                 mGamepadGuiCursorEnabled = settingsCursorOverride ? true : topWin->isGamepadCursorAllowed();
+                if (!mGamepadGuiCursorEnabled)
+                    treatAsMouse = false;
 
                 // Fall through to mouse click
                 if (mGamepadGuiCursorEnabled && treatAsMouse && arg.button == SDL_CONTROLLER_BUTTON_A)
@@ -856,7 +993,7 @@ namespace MWInput
                 break;
             case SDL_CONTROLLER_BUTTON_A:
                 // If we are using the joystick as a GUI mouse, A must be handled via mouse.
-                if (mGamepadGuiCursorEnabled)
+                if (useGamepadCursorClick)
                     return false;
                 key = MyGUI::KeyCode::Space;
                 break;
@@ -1307,9 +1444,15 @@ namespace MWInput
         const ControllerIconStyle style = getControllerIconStyle();
         const bool useWhiteBlackButtonIcons = Settings::input().mControllerWhiteBlackButtonIcons;
         bool isXbox = false;
+        bool isXboxClassic = false;
         bool isPsx = false;
         bool isSwitch = false;
         bool isGamecube = false;
+        const bool isSteamMonochrome = style == ControllerIconStyle::SteamMonochrome;
+        const bool isXboxMonochrome = style == ControllerIconStyle::XboxMonochrome;
+        const bool isPsxMonochrome = style == ControllerIconStyle::PlaystationMonochrome;
+        const bool isSwitchMonochrome = style == ControllerIconStyle::SwitchMonochrome;
+        const bool usesMonochromeIcons = isSteamMonochrome || isXboxMonochrome || isPsxMonochrome || isSwitchMonochrome;
         if (style == ControllerIconStyle::Auto)
         {
             const int controllerType = ControllerManager::getControllerType();
@@ -1320,80 +1463,140 @@ namespace MWInput
         }
         else
         {
-            isXbox = style == ControllerIconStyle::Xbox;
-            isPsx = style == ControllerIconStyle::Playstation;
-            isSwitch = style == ControllerIconStyle::Switch;
+            isXbox = style == ControllerIconStyle::Xbox || isXboxMonochrome;
+            isXboxClassic = style == ControllerIconStyle::XboxClassic;
+            isPsx = style == ControllerIconStyle::Playstation || isPsxMonochrome;
+            isSwitch = style == ControllerIconStyle::Switch || isSwitchMonochrome;
             isGamecube = style == ControllerIconStyle::Gamecube;
         }
 
         switch (button)
         {
             case SDL_CONTROLLER_BUTTON_A:
+                if (isXboxClassic)
+                    return "textures/omw_xbox_classic_button_a.dds";
                 if (isGamecube)
                     return "textures/omw_gamecube_button_a.dds";
                 if (isSwitch)
+                {
+                    if (isSwitchMonochrome)
+                        return "textures/omw_steam_button_a_monochrome.dds";
                     return "textures/omw_switch_button_a.dds";
+                }
                 if (isPsx)
-                    return "textures/omw_psx_button_x.dds";
+                    return isPsxMonochrome ? "textures/omw_psx_button_x_monochrome.dds"
+                                           : "textures/omw_psx_button_x.dds";
+                if (usesMonochromeIcons)
+                    return "textures/omw_steam_button_a_monochrome.dds";
                 return "textures/omw_steam_button_a.dds";
             case SDL_CONTROLLER_BUTTON_B:
+                if (isXboxClassic)
+                    return "textures/omw_xbox_classic_button_b.dds";
                 if (isGamecube)
                     return "textures/omw_gamecube_button_b.dds";
                 if (isSwitch)
+                {
+                    if (isSwitchMonochrome)
+                        return "textures/omw_steam_button_b_monochrome.dds";
                     return "textures/omw_switch_button_b.dds";
+                }
                 if (isPsx)
-                    return "textures/omw_psx_button_circle.dds";
+                    return isPsxMonochrome ? "textures/omw_psx_button_circle_monochrome.dds"
+                                           : "textures/omw_psx_button_circle.dds";
+                if (usesMonochromeIcons)
+                    return "textures/omw_steam_button_b_monochrome.dds";
                 return "textures/omw_steam_button_b.dds";
             case SDL_CONTROLLER_BUTTON_BACK:
+                if (usesMonochromeIcons)
+                    return "textures/omw_steam_button_view_monochrome.dds";
                 return "textures/omw_steam_button_view.dds";
             case SDL_CONTROLLER_BUTTON_DPAD_DOWN:
             case SDL_CONTROLLER_BUTTON_DPAD_LEFT:
             case SDL_CONTROLLER_BUTTON_DPAD_RIGHT:
             case SDL_CONTROLLER_BUTTON_DPAD_UP:
                 if (isPsx)
-                    return "textures/omw_psx_button_dpad.dds";
+                    return isPsxMonochrome ? "textures/omw_psx_button_dpad_monochrome.dds"
+                                           : "textures/omw_psx_button_dpad.dds";
+                if (usesMonochromeIcons)
+                    return "textures/omw_steam_button_dpad_monochrome.dds";
                 return "textures/omw_steam_button_dpad.dds";
             case SDL_CONTROLLER_BUTTON_LEFTSHOULDER:
-                if (useWhiteBlackButtonIcons)
+                if (isXboxClassic)
+                    return "textures/omw_xbox_classic_button_lb_white.dds";
+                if (useWhiteBlackButtonIcons && !isXboxMonochrome)
                     return "textures/omw_xbox_button_lb_WHITE.dds";
                 if (isXbox)
-                    return "textures/omw_xbox_button_lb.dds";
+                    return isXboxMonochrome ? "textures/omw_xbox_button_lb_monochrome.dds"
+                                            : "textures/omw_xbox_button_lb.dds";
                 else if (isSwitch)
-                    return "textures/omw_switch_button_l.dds";
+                    return isSwitchMonochrome ? "textures/omw_switch_button_l_monochrome.dds"
+                                              : "textures/omw_switch_button_l.dds";
+                if (usesMonochromeIcons)
+                    return "textures/omw_steam_button_l1_monochrome.dds";
                 return "textures/omw_steam_button_l1.dds";
             case SDL_CONTROLLER_BUTTON_LEFTSTICK:
                 if (isGamecube)
                     return "textures/omw_gamecube_button_lstick.dds";
+                if (usesMonochromeIcons)
+                    return "textures/omw_steam_button_l3_monochrome.dds";
                 return "textures/omw_steam_button_l3.dds";
             case SDL_CONTROLLER_BUTTON_RIGHTSHOULDER:
-                if (useWhiteBlackButtonIcons)
+                if (isXboxClassic)
+                    return "textures/omw_xbox_classic_button_rb_black.dds";
+                if (useWhiteBlackButtonIcons && !isXboxMonochrome)
                     return "textures/omw_xbox_button_rb_BLACK.dds";
                 if (isGamecube)
                     return "textures/omw_gamecube_button_Z.dds";
                 if (isXbox)
-                    return "textures/omw_xbox_button_rb.dds";
+                    return isXboxMonochrome ? "textures/omw_xbox_button_rb_monochrome.dds"
+                                            : "textures/omw_xbox_button_rb.dds";
                 else if (isSwitch)
-                    return "textures/omw_switch_button_r.dds";
+                    return isSwitchMonochrome ? "textures/omw_switch_button_r_monochrome.dds"
+                                              : "textures/omw_switch_button_r.dds";
+                if (usesMonochromeIcons)
+                    return "textures/omw_steam_button_r1_monochrome.dds";
                 return "textures/omw_steam_button_r1.dds";
             case SDL_CONTROLLER_BUTTON_RIGHTSTICK:
+                if (usesMonochromeIcons)
+                    return "textures/omw_steam_button_r3_monochrome.dds";
                 return "textures/omw_steam_button_r3.dds";
             case SDL_CONTROLLER_BUTTON_START:
+                if (usesMonochromeIcons)
+                    return "textures/omw_steam_button_menu_monochrome.dds";
                 return "textures/omw_steam_button_menu.dds";
             case SDL_CONTROLLER_BUTTON_X:
+                if (isXboxClassic)
+                    return "textures/omw_xbox_classic_button_x.dds";
                 if (isGamecube)
                     return "textures/omw_gamecube_button_x.dds";
                 if (isSwitch)
+                {
+                    if (isSwitchMonochrome)
+                        return "textures/omw_steam_button_x_monochrome.dds";
                     return "textures/omw_switch_button_x.dds";
+                }
                 if (isPsx)
-                    return "textures/omw_psx_button_square.dds";
+                    return isPsxMonochrome ? "textures/omw_psx_button_square_monochrome.dds"
+                                           : "textures/omw_psx_button_square.dds";
+                if (usesMonochromeIcons)
+                    return "textures/omw_steam_button_x_monochrome.dds";
                 return "textures/omw_steam_button_x.dds";
             case SDL_CONTROLLER_BUTTON_Y:
+                if (isXboxClassic)
+                    return "textures/omw_xbox_classic_button_y.dds";
                 if (isGamecube)
                     return "textures/omw_gamecube_button_y.dds";
                 if (isSwitch)
+                {
+                    if (isSwitchMonochrome)
+                        return "textures/omw_steam_button_y_monochrome.dds";
                     return "textures/omw_switch_button_y.dds";
+                }
                 if (isPsx)
-                    return "textures/omw_psx_button_triangle.dds";
+                    return isPsxMonochrome ? "textures/omw_psx_button_triangle_monochrome.dds"
+                                           : "textures/omw_psx_button_triangle.dds";
+                if (usesMonochromeIcons)
+                    return "textures/omw_steam_button_y_monochrome.dds";
                 return "textures/omw_steam_button_y.dds";
             case SDL_CONTROLLER_BUTTON_GUIDE:
             case SDL_CONTROLLER_BUTTON_MISC1:
@@ -1411,8 +1614,13 @@ namespace MWInput
     {
         const ControllerIconStyle style = getControllerIconStyle();
         bool isXbox = false;
+        bool isXboxClassic = false;
         bool isSwitch = false;
         bool isGamecube = false;
+        const bool isSteamMonochrome = style == ControllerIconStyle::SteamMonochrome;
+        const bool isXboxMonochrome = style == ControllerIconStyle::XboxMonochrome;
+        const bool isSwitchMonochrome = style == ControllerIconStyle::SwitchMonochrome;
+        const bool usesMonochromeIcons = isSteamMonochrome || isXboxMonochrome || isSwitchMonochrome;
         if (style == ControllerIconStyle::Auto)
         {
             const int controllerType = ControllerManager::getControllerType();
@@ -1421,8 +1629,9 @@ namespace MWInput
         }
         else
         {
-            isXbox = style == ControllerIconStyle::Xbox;
-            isSwitch = style == ControllerIconStyle::Switch;
+            isXbox = style == ControllerIconStyle::Xbox || isXboxMonochrome;
+            isXboxClassic = style == ControllerIconStyle::XboxClassic;
+            isSwitch = style == ControllerIconStyle::Switch || isSwitchMonochrome;
             isGamecube = style == ControllerIconStyle::Gamecube;
         }
 
@@ -1432,25 +1641,41 @@ namespace MWInput
             case SDL_CONTROLLER_AXIS_LEFTY:
                 if (isGamecube)
                     return "textures/omw_gamecube_button_lstick.dds";
+                if (usesMonochromeIcons)
+                    return "textures/omw_steam_button_lstick_monochrome.dds";
                 return "textures/omw_steam_button_lstick.dds";
             case SDL_CONTROLLER_AXIS_RIGHTX:
             case SDL_CONTROLLER_AXIS_RIGHTY:
+                if (usesMonochromeIcons)
+                    return "textures/omw_steam_button_rstick_monochrome.dds";
                 return "textures/omw_steam_button_rstick.dds";
             case SDL_CONTROLLER_AXIS_TRIGGERLEFT:
+                if (isXboxClassic)
+                    return "textures/omw_xbox_classic_button_lt.dds";
                 if (isGamecube)
                     return "textures/omw_gamecube_button_lt.dds";
                 if (isXbox)
-                    return "textures/omw_xbox_button_lt.dds";
+                    return isXboxMonochrome ? "textures/omw_xbox_button_lt_monochrome.dds"
+                                            : "textures/omw_xbox_button_lt.dds";
                 else if (isSwitch)
-                    return "textures/omw_switch_button_zl.dds";
+                    return isSwitchMonochrome ? "textures/omw_switch_button_zl_monochrome.dds"
+                                              : "textures/omw_switch_button_zl.dds";
+                if (usesMonochromeIcons)
+                    return "textures/omw_steam_button_l2_monochrome.dds";
                 return "textures/omw_steam_button_l2.dds";
             case SDL_CONTROLLER_AXIS_TRIGGERRIGHT:
+                if (isXboxClassic)
+                    return "textures/omw_xbox_classic_button_rt.dds";
                 if (isGamecube)
                     return "textures/omw_gamecube_button_rt.dds";
                 if (isXbox)
-                    return "textures/omw_xbox_button_rt.dds";
+                    return isXboxMonochrome ? "textures/omw_xbox_button_rt_monochrome.dds"
+                                            : "textures/omw_xbox_button_rt.dds";
                 else if (isSwitch)
-                    return "textures/omw_switch_button_zr.dds";
+                    return isSwitchMonochrome ? "textures/omw_switch_button_zr_monochrome.dds"
+                                              : "textures/omw_switch_button_zr.dds";
+                if (usesMonochromeIcons)
+                    return "textures/omw_steam_button_r2_monochrome.dds";
                 return "textures/omw_steam_button_r2.dds";
             default:
                 return {};

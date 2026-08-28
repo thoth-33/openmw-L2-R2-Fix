@@ -83,6 +83,7 @@
 
 #include "alchemywindow.hpp"
 #include "backgroundimage.hpp"
+#include "barterofferdialog.hpp"
 #include "bookpage.hpp"
 #include "bookwindow.hpp"
 #include "class.hpp"
@@ -183,6 +184,23 @@ namespace MWGui
             x = std::clamp(x, 0.f, 1.f - w);
             y = std::clamp(y, 0.f, 1.f - h);
         }
+
+        bool isLuaWidget(MyGUI::Widget* widget)
+        {
+            for (MyGUI::Widget* current = widget; current != nullptr; current = current->getParent())
+            {
+                if (dynamic_cast<LuaUi::WidgetExtension*>(current) != nullptr)
+                    return true;
+            }
+            return false;
+        }
+
+        bool isLuaMenuVisible()
+        {
+            MyGUI::InputManager& input = MyGUI::InputManager::getInstance();
+            return LuaUi::isAnyMenuElementVisible() || isLuaWidget(input.getKeyFocusWidget())
+                || isLuaWidget(input.getMouseFocusWidget());
+        }
     }
 
     namespace
@@ -233,6 +251,32 @@ namespace MWGui
                     return true;
             }
             return false;
+        }
+
+        LuaUi::WidgetExtension* findLuaWidget(MyGUI::Widget* widget)
+        {
+            for (MyGUI::Widget* current = widget; current; current = current->getParent())
+            {
+                if (auto* luaWidget = dynamic_cast<LuaUi::WidgetExtension*>(current))
+                    return luaWidget;
+            }
+            return nullptr;
+        }
+
+        LuaUi::WidgetExtension* resolveLuaKeyboardWidget()
+        {
+            MyGUI::InputManager& input = MyGUI::InputManager::getInstance();
+            if (LuaUi::WidgetExtension* luaWidget = findLuaWidget(input.getMouseFocusWidget()))
+            {
+                if (luaWidget->keyboardTargetEdit())
+                    return luaWidget;
+            }
+            if (LuaUi::WidgetExtension* luaWidget = findLuaWidget(input.getKeyFocusWidget()))
+            {
+                if (luaWidget->keyboardTargetEdit())
+                    return luaWidget;
+            }
+            return nullptr;
         }
 
         // Pick the edit box that should receive virtual keyboard input.
@@ -316,6 +360,7 @@ namespace MWGui
         , mScrollWindow(nullptr)
         , mBookWindow(nullptr)
         , mCountDialog(nullptr)
+        , mBarterOfferDialog(nullptr)
         , mTradeWindow(nullptr)
         , mSettingsWindow(nullptr)
         , mConfirmationDialog(nullptr)
@@ -532,6 +577,7 @@ namespace MWGui
 
         mMessageBoxManager = std::make_unique<MessageBoxManager>(
             mStore->get<ESM::GameSetting>().find("fMessageTimePerChar")->mValue.getFloat());
+        mLoadingScreen->setMessageBoxManager(mMessageBoxManager.get());
 
         auto spellBuyingWindow = std::make_unique<SpellBuyingWindow>();
         mGuiModeStates[GM_SpellBuying] = GuiModeState(spellBuyingWindow.get());
@@ -573,6 +619,10 @@ namespace MWGui
         auto countDialog = std::make_unique<CountDialog>();
         mCountDialog = countDialog.get();
         mWindows.push_back(std::move(countDialog));
+
+        auto barterOfferDialog = std::make_unique<BarterOfferDialog>();
+        mBarterOfferDialog = barterOfferDialog.get();
+        mWindows.push_back(std::move(barterOfferDialog));
 
         auto settingsWindow = std::make_unique<SettingsWindow>(mCfgMgr);
         mSettingsWindow = settingsWindow.get();
@@ -1160,6 +1210,13 @@ namespace MWGui
             return;
 
         GuiMode mode = mGuiModes.back();
+        if (mode == GM_Inventory && isLuaMenuVisible())
+        {
+            WindowBase* activeWindow = getActiveControllerWindow();
+            if (!activeWindow || !activeWindow->isVisible())
+                return;
+        }
+
         size_t winCount = mGuiModeStates[mode].mWindows.size();
 
         size_t activeIndex = 0;
@@ -1284,9 +1341,8 @@ namespace MWGui
             mLastInventoryControllerWindow = activeIndex;
         reapplyActiveControllerWindow();
 
-        const bool keyboardVisible = mVirtualKeyboard && mVirtualKeyboard->isVisible();
         MWBase::Environment::get().getInputManager()->setGamepadGuiCursorEnabled(
-            keyboardVisible ? false : mGuiModeStates[mode].mWindows[activeIndex]->isGamepadCursorAllowed());
+            mGuiModeStates[mode].mWindows[activeIndex]->isGamepadCursorAllowed());
 
         WindowBase* activeWindow = mGuiModeStates[mode].mWindows[activeIndex];
         if (activeWindow->isVisible())
@@ -1295,12 +1351,17 @@ namespace MWGui
         updateControllerButtonsOverlay();
         setCursorActive(false);
 
-        if (dynamic_cast<MapWindow*>(activeWindow))
+        MWBase::InputManager* inputMgr = MWBase::Environment::get().getInputManager();
+        const bool joystickLastUsed = inputMgr && inputMgr->joystickLastUsed();
+        const bool mapWindowActive = dynamic_cast<MapWindow*>(activeWindow) != nullptr;
+        if (Settings::gui().mControllerMenus && joystickLastUsed)
         {
-            setCursorActive(true);
-            setCursorVisible(true);
+            setCursorVisible(mapWindowActive);
+            if (mapWindowActive)
+                setCursorActive(true);
         }
 
+        const bool keyboardVisible = mVirtualKeyboard && mVirtualKeyboard->isVisible();
         if (keyboardVisible)
         {
             // Keep the keyboard target in sync with the active tab.
@@ -1325,67 +1386,6 @@ namespace MWGui
 
     void WindowManager::update(float frameDuration)
     {
-        const bool luaUiWantsCursorNow = LuaUi::isAnyElementVisibleOnLayer("Windows")
-            || LuaUi::isAnyElementVisibleOnLayer("Dialogue") || LuaUi::isAnyElementVisibleOnLayer("JournalBooks")
-            || LuaUi::isAnyElementVisibleOnLayer("Modal") || LuaUi::isAnyElementVisibleOnLayer("Popup");
-
-        if (luaUiWantsCursorNow != mLuaUiWantsCursor)
-        {
-            MWBase::InputManager* inputManager = MWBase::Environment::get().getInputManager();
-
-            if (luaUiWantsCursorNow)
-            {
-                if (!mHasSavedLuaUiCursorState)
-                {
-                    mSavedLuaUiCursorVisible = mCursorVisible;
-                    mSavedLuaUiCursorActive = mCursorActive;
-                    mHasSavedLuaUiCursorState = true;
-                }
-
-                if (inputManager != nullptr && !mHasSavedGamepadGuiCursorEnabled)
-                {
-                    mSavedGamepadGuiCursorEnabled = inputManager->isGamepadGuiCursorEnabled();
-                    mHasSavedGamepadGuiCursorEnabled = true;
-                }
-                if (inputManager != nullptr)
-                    inputManager->setGamepadGuiCursorEnabled(true);
-
-                mLuaUiWantsCursor = true;
-                setCursorActive(true);
-                setCursorVisible(true);
-            }
-            else
-            {
-                mLuaUiWantsCursor = false;
-                if (inputManager != nullptr && mHasSavedGamepadGuiCursorEnabled)
-                    inputManager->setGamepadGuiCursorEnabled(mSavedGamepadGuiCursorEnabled);
-                mHasSavedGamepadGuiCursorEnabled = false;
-
-                if (mHasSavedLuaUiCursorState)
-                {
-                    setCursorActive(mSavedLuaUiCursorActive);
-                    setCursorVisible(mSavedLuaUiCursorVisible);
-                }
-                mHasSavedLuaUiCursorState = false;
-            }
-
-            updateVisible();
-            updateControllerButtonsOverlay();
-        }
-
-        if (mLuaUiWantsCursor)
-        {
-            if (MWBase::InputManager* inputManager = MWBase::Environment::get().getInputManager())
-            {
-                if (!inputManager->isGamepadGuiCursorEnabled())
-                    inputManager->setGamepadGuiCursorEnabled(true);
-            }
-            if (!mCursorActive)
-                setCursorActive(true);
-            if (!mCursorVisible)
-                setCursorVisible(true);
-        }
-
         handleScheduledMessageBoxes();
 
         bool gameRunning
@@ -1608,35 +1608,40 @@ namespace MWGui
 
     void WindowManager::setDragDrop(bool dragDrop)
     {
-        mToolTips->setEnabled(!dragDrop);
+        mToolTips->setDragDrop(dragDrop);
         MWBase::Environment::get().getInputManager()->setDragDrop(dragDrop);
     }
 
     void WindowManager::setCursorVisible(bool visible)
     {
-        if (mLuaUiWantsCursor)
-        {
-            mCursorVisible = visible;
-            return;
-        }
-
         if (Settings::gui().mControllerMenus)
         {
-            const GuiMode mode = getMode();
-            if (mode == GM_Inventory || mode == GM_Container || mode == GM_Barter || mode == GM_Companion)
+            MWBase::InputManager* inputMgr = MWBase::Environment::get().getInputManager();
+            const bool joystickLastUsed = inputMgr && inputMgr->joystickLastUsed();
+            if (joystickLastUsed)
             {
-                if (mode == GM_Inventory)
+                const GuiMode mode = getMode();
+                if (mode == GM_Inventory || mode == GM_Container || mode == GM_Barter || mode == GM_Companion)
                 {
-                    // Use the actual active controller window so modals (e.g. edit note dialog)
-                    // can override the map cursor visibility.
                     WindowBase* activeWindow = getActiveControllerWindow();
-                    visible = dynamic_cast<MapWindow*>(activeWindow) != nullptr;
+                    if (isLuaMenuVisible())
+                    {
+                        mCursorVisible = visible;
+                        return;
+                    }
+
+                    if (mode == GM_Inventory)
+                    {
+                        // Use the actual active controller window so modals (e.g. edit note dialog)
+                        // can override the map cursor visibility.
+                        visible = dynamic_cast<MapWindow*>(activeWindow) != nullptr;
+                    }
+                    else
+                        visible = false;
                 }
-                else
+                else if (mode == GM_SpellCreation)
                     visible = false;
             }
-            else if (mode == GM_SpellCreation)
-                visible = false;
         }
         mCursorVisible = visible;
     }
@@ -1908,8 +1913,7 @@ namespace MWGui
                     return window != GW_None && (mAllowed & window) && !(mForceHidden & window);
                 };
                 const size_t index = std::min(mLastInventoryControllerWindow, winCount - 1);
-                WindowBase* target = mGuiModeStates[mode].mWindows[index];
-                if (target && target->isVisible() && canActivateIndex(index))
+                if (canActivateIndex(index))
                     setActiveControllerWindow(mode, index);
                 else
                     cycleActiveControllerWindow(true);
@@ -2131,6 +2135,11 @@ namespace MWGui
     {
         return mCountDialog;
     }
+
+    MWGui::BarterOfferDialog* WindowManager::getBarterOfferDialog()
+    {
+        return mBarterOfferDialog;
+    }
     MWGui::ConfirmationDialog* WindowManager::getConfirmationDialog()
     {
         return mConfirmationDialog;
@@ -2209,8 +2218,7 @@ namespace MWGui
 
     bool WindowManager::isGuiMode() const
     {
-        return !mGuiModes.empty() || isConsoleMode() || isPostProcessorHudVisible() || isInteractiveMessageBoxActive()
-            || mLuaUiWantsCursor;
+        return !mGuiModes.empty() || isConsoleMode() || isPostProcessorHudVisible() || isInteractiveMessageBoxActive();
     }
 
     bool WindowManager::isGuiModeForScript() const
@@ -3273,7 +3281,6 @@ namespace MWGui
             mInventoryTabsOverlay->setVisible(false);
             return;
         }
-
         // setButtons will handle setting visibility based on if any buttons are defined.
         mControllerButtonsOverlay->setButtons(topWin->getControllerButtons());
         mControllerButtonsOverlay->setAnchor(6);
@@ -3282,18 +3289,26 @@ namespace MWGui
 
     bool WindowManager::toggleVirtualKeyboard()
     {
-        if (!Settings::gui().mControllerMenus || !isGuiMode() || isConsoleMode() || !mVirtualKeyboard)
+        if (!Settings::gui().mControllerMenus || isConsoleMode() || !mVirtualKeyboard)
             return false;
 
         if (mVirtualKeyboard->isVisible())
         {
+            const bool luaKeyboard = mVirtualKeyboardOpenedFromLua;
             for (WindowBase* hidden : mVirtualKeyboardHiddenWindows)
                 hidden->setVisibleNoStateChange(true);
             mVirtualKeyboard->setVisible(false);
             mVirtualKeyboard->clearTargetEdit();
             mVirtualKeyboard->setTooltipSourceWindow(nullptr);
             mVirtualKeyboardHiddenWindows.clear();
-            if (WindowBase* active = getActiveControllerWindow())
+            mVirtualKeyboardOpenedFromLua = false;
+            if (luaKeyboard)
+            {
+                MWBase::Environment::get().getInputManager()->setGamepadGuiCursorEnabled(true);
+                setCursorVisible(true);
+                setCursorActive(true);
+            }
+            else if (WindowBase* active = getActiveControllerWindow())
                 MWBase::Environment::get().getInputManager()->setGamepadGuiCursorEnabled(
                     active->isGamepadCursorAllowed());
             updateControllerButtonsOverlay();
@@ -3301,10 +3316,15 @@ namespace MWGui
         }
 
         WindowBase* topWin = getActiveControllerWindow();
-        if (!topWin)
+        MyGUI::Widget* focus = MyGUI::InputManager::getInstance().getKeyFocusWidget();
+        LuaUi::WidgetExtension* focusedLuaWidget = resolveLuaKeyboardWidget();
+        MyGUI::EditBox* focusedLuaEdit = focusedLuaWidget ? focusedLuaWidget->keyboardTargetEdit() : nullptr;
+        if (!isGuiMode() && !focusedLuaEdit)
+            return false;
+        if (!topWin && !focusedLuaEdit)
             return false;
 
-        const bool supportsKeyboard = dynamic_cast<AlchemyWindow*>(topWin) != nullptr
+        const bool supportsKeyboard = focusedLuaEdit || dynamic_cast<AlchemyWindow*>(topWin) != nullptr
             || dynamic_cast<EnchantingDialog*>(topWin) != nullptr || dynamic_cast<TextInputDialog*>(topWin) != nullptr
             || dynamic_cast<CreateClassDialog*>(topWin) != nullptr
             || dynamic_cast<DescriptionDialog*>(topWin) != nullptr || dynamic_cast<InventoryWindow*>(topWin) != nullptr
@@ -3314,9 +3334,9 @@ namespace MWGui
         if (!supportsKeyboard)
             return false;
 
-        MyGUI::Widget* focus = MyGUI::InputManager::getInstance().getKeyFocusWidget();
-        MyGUI::EditBox* edit = focus ? focus->castType<MyGUI::EditBox>(false) : nullptr;
-        if (edit)
+        MyGUI::EditBox* edit
+            = focusedLuaEdit ? focusedLuaEdit : (focus ? focus->castType<MyGUI::EditBox>(false) : nullptr);
+        if (edit && !focusedLuaEdit)
         {
             if (getMode() == GM_Barter)
             {
@@ -3330,7 +3350,7 @@ namespace MWGui
                 edit = nullptr;
             }
         }
-        if (getMode() == GM_Barter)
+        if (!focusedLuaEdit && getMode() == GM_Barter)
         {
             // Ignore stale focus from the other barter pane.
             if (!focus || !isChildOf(focus, topWin->mMainWidget))
@@ -3375,6 +3395,19 @@ namespace MWGui
         }
         if (!edit)
             return false;
+
+        if (focusedLuaEdit)
+        {
+            MyGUI::LayerManager::getInstance().attachToLayerNode("Popup", mVirtualKeyboard->mMainWidget);
+            mVirtualKeyboard->setTargetEdit(edit, focusedLuaWidget);
+            setKeyFocusWidget(edit);
+            mVirtualKeyboard->setTooltipSourceWindow(nullptr);
+            mVirtualKeyboardOpenedFromLua = true;
+            mVirtualKeyboard->setVisible(true);
+            MyGUI::LayerManager::getInstance().upLayerItem(mVirtualKeyboard->mMainWidget);
+            updateControllerButtonsOverlay();
+            return true;
+        }
 
         // Hide underlying windows while the keyboard is open.
         auto addHiddenWindow = [this](WindowBase* window) {
@@ -3422,8 +3455,6 @@ namespace MWGui
         mVirtualKeyboard->setTooltipSourceWindow(tooltipSourceWindow);
 
         mVirtualKeyboard->setVisible(true);
-        setCursorActive(false);
-        MWBase::Environment::get().getInputManager()->setGamepadGuiCursorEnabled(false);
 
         updateControllerButtonsOverlay();
         return true;

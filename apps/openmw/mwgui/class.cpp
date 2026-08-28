@@ -71,7 +71,7 @@ namespace MWGui
                 if (!highlightParent)
                     highlightParent = mMainWidget;
                 mControllerHighlight = highlightParent->createWidget<MyGUI::Widget>(
-                    "ControllerHighlight", MyGUI::IntCoord(0, 0, 0, 0), MyGUI::Align::Default);
+                    getControllerHighlightSkin(), MyGUI::IntCoord(0, 0, 0, 0), MyGUI::Align::Default);
                 mControllerHighlight->setNeedMouseFocus(false);
                 mControllerHighlight->setDepth(1);
                 mControllerHighlight->setVisible(false);
@@ -188,7 +188,7 @@ namespace MWGui
         if (MyGUI::Widget* client = mClassList->getClientWidget())
         {
             mControllerHighlight = client->createWidget<MyGUI::Widget>(
-                "ControllerHighlight", MyGUI::IntCoord(0, 0, 0, 0), MyGUI::Align::Default);
+                getControllerHighlightSkin(), MyGUI::IntCoord(0, 0, 0, 0), MyGUI::Align::Default);
             mControllerHighlight->setNeedMouseFocus(false);
             mControllerHighlight->setVisible(false);
         }
@@ -493,7 +493,7 @@ namespace MWGui
             if (!highlightParent)
                 highlightParent = mMainWidget;
             mControllerHighlight = highlightParent->createWidget<MyGUI::Widget>(
-                "ControllerHighlight", MyGUI::IntCoord(0, 0, 0, 0), MyGUI::Align::Default);
+                getControllerHighlightSkin(), MyGUI::IntCoord(0, 0, 0, 0), MyGUI::Align::Default);
             mControllerHighlight->setNeedMouseFocus(false);
             mControllerHighlight->setDepth(1);
             mControllerHighlight->setVisible(false);
@@ -738,7 +738,7 @@ namespace MWGui
             if (!highlightParent)
                 highlightParent = mMainWidget;
             mControllerFocusHighlight = highlightParent->createWidget<MyGUI::Widget>(
-                "ControllerHighlight", MyGUI::IntCoord(0, 0, 0, 0), MyGUI::Align::Default);
+                getControllerHighlightSkin(), MyGUI::IntCoord(0, 0, 0, 0), MyGUI::Align::Default);
             mControllerFocusHighlight->setNeedMouseFocus(false);
             mControllerFocusHighlight->setDepth(1);
             mControllerFocusHighlight->setVisible(false);
@@ -798,17 +798,33 @@ namespace MWGui
             {
                 const auto skillId = mMajorSkill[i]->getSkillId();
                 const auto* skill = MWBase::Environment::get().getESMStore()->get<ESM::Skill>().search(skillId);
+                std::string governingAttribute;
                 if (skill)
+                {
                     mMajorSkill[i]->setUserString("CollapsedLabel", skill->mName);
-                mMajorSkill[i]->setUserString("CollapsedValue", {});
+                    const auto* attribute = MWBase::Environment::get().getESMStore()->get<ESM::Attribute>().search(
+                        ESM::Attribute::indexToRefId(skill->mData.mAttribute));
+                    if (attribute)
+                        governingAttribute
+                            = "#{sGoverningAttribute}: " + MyGUI::TextIterator::toTagsString(attribute->mName).asUTF8();
+                }
+                mMajorSkill[i]->setUserString("CollapsedValue", governingAttribute);
             }
             if (mMinorSkill[i] != nullptr)
             {
                 const auto skillId = mMinorSkill[i]->getSkillId();
                 const auto* skill = MWBase::Environment::get().getESMStore()->get<ESM::Skill>().search(skillId);
+                std::string governingAttribute;
                 if (skill)
+                {
                     mMinorSkill[i]->setUserString("CollapsedLabel", skill->mName);
-                mMinorSkill[i]->setUserString("CollapsedValue", {});
+                    const auto* attribute = MWBase::Environment::get().getESMStore()->get<ESM::Attribute>().search(
+                        ESM::Attribute::indexToRefId(skill->mData.mAttribute));
+                    if (attribute)
+                        governingAttribute
+                            = "#{sGoverningAttribute}: " + MyGUI::TextIterator::toTagsString(attribute->mName).asUTF8();
+                }
+                mMinorSkill[i]->setUserString("CollapsedValue", governingAttribute);
             }
         }
 
@@ -1442,7 +1458,7 @@ namespace MWGui
             if (!highlightParent)
                 highlightParent = mMainWidget;
             mControllerHighlight = highlightParent->createWidget<MyGUI::Widget>(
-                "ControllerHighlight", MyGUI::IntCoord(0, 0, 0, 0), MyGUI::Align::Default);
+                getControllerHighlightSkin(), MyGUI::IntCoord(0, 0, 0, 0), MyGUI::Align::Default);
             mControllerHighlight->setNeedMouseFocus(false);
             mControllerHighlight->setDepth(1);
             mControllerHighlight->setVisible(false);
@@ -1599,7 +1615,7 @@ namespace MWGui
                 if (!highlightParent)
                     highlightParent = mMainWidget;
                 mControllerHighlight = highlightParent->createWidget<MyGUI::Widget>(
-                    "ControllerHighlight", MyGUI::IntCoord(0, 0, 0, 0), MyGUI::Align::Default);
+                    getControllerHighlightSkin(), MyGUI::IntCoord(0, 0, 0, 0), MyGUI::Align::Default);
                 mControllerHighlight->setNeedMouseFocus(false);
                 mControllerHighlight->setDepth(1);
                 mControllerHighlight->setVisible(false);
@@ -1759,7 +1775,7 @@ namespace MWGui
             if (!highlightParent)
                 highlightParent = mMainWidget;
             mControllerHighlight = highlightParent->createWidget<MyGUI::Widget>(
-                "ControllerHighlight", MyGUI::IntCoord(0, 0, 0, 0), MyGUI::Align::Default);
+                getControllerHighlightSkin(), MyGUI::IntCoord(0, 0, 0, 0), MyGUI::Align::Default);
             mControllerHighlight->setNeedMouseFocus(false);
             mControllerHighlight->setDepth(1);
             mControllerHighlight->setVisible(false);

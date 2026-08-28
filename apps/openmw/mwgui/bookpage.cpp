@@ -13,6 +13,8 @@
 #include <components/sceneutil/depth.hpp>
 #include <components/settings/values.hpp>
 
+#include "layout.hpp"
+
 namespace
 {
     int getJournalUiFontHeight()
@@ -545,7 +547,8 @@ namespace MWGui
                 {
                     // The section won't completely fit on the current page. Finish the current page and start a new
                     // one.
-                    mBook->mPages.emplace_back(curPageStart, curPageStop);
+                    if (curPageStart != curPageStop)
+                        mBook->mPages.emplace_back(curPageStart, curPageStop);
 
                     curPageStart = i->mRect.top;
                     curPageStop = i->mRect.bottom;
@@ -564,6 +567,9 @@ namespace MWGui
                                 break;
                             }
                         }
+
+                        if (splitPos <= curPageStart)
+                            splitPos = std::min(i->mRect.bottom, curPageStart + mPageHeight);
 
                         mBook->mPages.emplace_back(curPageStart, splitPos);
                         curPageStart = splitPos;
@@ -1476,7 +1482,7 @@ namespace MWGui
             }
 
             mControllerHighlight = createWidget<MyGUI::Widget>(
-                "ControllerHighlight", MyGUI::IntCoord(0, 0, 0, 0), MyGUI::Align::Default);
+                getControllerHighlightSkin(), MyGUI::IntCoord(0, 0, 0, 0), MyGUI::Align::Default);
             mControllerHighlight->setNeedMouseFocus(false);
             mControllerHighlight->setVisible(false);
         }

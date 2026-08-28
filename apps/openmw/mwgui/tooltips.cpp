@@ -81,6 +81,12 @@ namespace MWGui
             const char* mLabel = nullptr;
         };
 
+        struct ArmorRatingInfo
+        {
+            int mRating = 0;
+            const char* mType = nullptr;
+        };
+
         bool isTooltipDisabled(MyGUI::Widget* widget)
         {
             for (MyGUI::Widget* current = widget; current; current = current->getParent())
@@ -104,6 +110,11 @@ namespace MWGui
                 }
             }
             return false;
+        }
+
+        const char* getTooltipTextSkin()
+        {
+            return Settings::gui().mXboxFontColors ? "ControllerButtonText" : "NormalText";
         }
 
         WeaponDamageInfo getWeaponDamageInfo(const MWWorld::Ptr& ptr)
@@ -133,6 +144,24 @@ namespace MWGui
 
             return best;
         }
+
+        ArmorRatingInfo getArmorRatingInfo(const MWWorld::Ptr& ptr)
+        {
+            if (ptr.getType() != ESM::Armor::sRecordId)
+                return {};
+
+            const ESM::RefId armorSkill = ptr.getClass().getEquipmentSkill(ptr, true);
+            const char* armorType = nullptr;
+            if (armorSkill == ESM::Skill::LightArmor)
+                armorType = "Light";
+            else if (armorSkill == ESM::Skill::MediumArmor)
+                armorType = "Medium";
+            else if (armorSkill == ESM::Skill::HeavyArmor)
+                armorType = "Heavy";
+
+            return { static_cast<int>(ptr.getClass().getSkillAdjustedArmorRating(ptr, MWMechanics::getPlayer(), true)),
+                armorType };
+        }
     }
 
     ToolTips::ToolTips()
@@ -144,6 +173,7 @@ namespace MWGui
         , mLastMouseX(0)
         , mLastMouseY(0)
         , mEnabled(true)
+        , mDragDrop(false)
         , mFullHelp(false)
         , mFrameDuration(0.f)
     {
@@ -165,6 +195,11 @@ namespace MWGui
     void ToolTips::setEnabled(bool enabled)
     {
         mEnabled = enabled;
+    }
+
+    void ToolTips::setDragDrop(bool dragDrop)
+    {
+        mDragDrop = dragDrop;
     }
 
     void ToolTips::onFrame(float frameDuration)
@@ -203,9 +238,12 @@ namespace MWGui
         }
 
         MWBase::WindowManager* winMgr = MWBase::Environment::get().getWindowManager();
+        if (winMgr->isVirtualKeyboardOpenedFromLua())
+            return;
+
         const GuiMode mode = winMgr->getMode();
         bool guiMode = winMgr->isGuiMode();
-        const bool luaUiWindowsVisible = LuaUi::isAnyElementVisibleOnLayer("Windows");
+        const bool luaUiWindowsVisible = LuaUi::isAnyMenuElementVisible();
 
         CountDialog* countDialog = winMgr->getCountDialog();
         const bool countDialogVisible = countDialog && countDialog->isVisible();
@@ -394,6 +432,8 @@ namespace MWGui
                 return false;
             if (winMgr->isConsoleMode())
                 return true;
+            if (winMgr->isVirtualKeyboardOpenedFromLua())
+                return true;
             switch (winMgr->getMode())
             {
                 case GM_Book:
@@ -421,6 +461,7 @@ namespace MWGui
                 return confirmDialog->getTooltipSourceWindow() == nullptr;
             return false;
         }();
+        const bool keepEmptyTooltipBar = !suppressControllerBar && (controllerInventory || controllerTooltipAnchor);
         auto getOwningWindow = [](MyGUI::Widget* widget) -> MyGUI::Window* {
             while (widget != nullptr)
             {
@@ -464,6 +505,8 @@ namespace MWGui
             }
         };
 
+        constexpr int sCollapsedTooltipProgressBarWidth = 160;
+
         auto renderDialogueCollapsedBar = [&](DialogueWindow* dialogueWindow) -> bool {
             if (!dialogueWindow || !dialogueWindow->hasActor())
                 return false;
@@ -486,12 +529,11 @@ namespace MWGui
             mDynamicToolTipBox->changeWidgetSkin("HUD_Box");
             setCoord(winRect.left, posY, width, barHeight);
 
-            const int desiredBarWidth = static_cast<int>(dialogueWindow->getDispositionBarWidth() * 0.7f);
-            const int barWidth = std::max(0, std::min(desiredBarWidth, width - paddingX * 2));
+            const int barWidth = std::max(0, std::min(sCollapsedTooltipProgressBarWidth, width - paddingX * 2));
             const int barLeft = std::max(paddingX, width - paddingX - barWidth);
             const int labelWidth = std::max(0, barLeft - paddingX);
 
-            MyGUI::TextBox* label = mDynamicToolTipBox->createWidget<MyGUI::TextBox>("NormalText",
+            MyGUI::TextBox* label = mDynamicToolTipBox->createWidget<MyGUI::TextBox>(getTooltipTextSkin(),
                 MyGUI::IntCoord(paddingX, y, labelWidth, rowHeight), MyGUI::Align::Left | MyGUI::Align::VCenter);
             label->setTextAlign(MyGUI::Align::Left | MyGUI::Align::VCenter);
             label->setCaption(name);
@@ -520,7 +562,6 @@ namespace MWGui
                 std::string mLabel;
                 std::string mValue;
                 bool mProgress = false;
-                float mProgressScale = 1.f;
                 int mProgressValue = 0;
                 int mProgressRange = 0;
                 std::string mProgressText;
@@ -547,7 +588,6 @@ namespace MWGui
                 row.mLabel = std::string(focus->getUserString("CollapsedLabel"));
                 row.mValue = std::string(focus->getUserString("CollapsedValue"));
                 row.mProgress = true;
-                row.mProgressScale = 0.4f;
                 row.mProgressRange = toInt(focus, "Range_LevelProgress");
                 row.mProgressValue = toInt(focus, "RangePosition_LevelProgress");
                 row.mProgressText = std::string(focus->getUserString("Caption_LevelProgressText"));
@@ -642,7 +682,7 @@ namespace MWGui
                     }
                 }
 
-                MyGUI::TextBox* labelWidget = mDynamicToolTipBox->createWidget<MyGUI::TextBox>("NormalText",
+                MyGUI::TextBox* labelWidget = mDynamicToolTipBox->createWidget<MyGUI::TextBox>(getTooltipTextSkin(),
                     MyGUI::IntCoord(textLeft, (barHeight - rowHeight) / 2, width - textLeft - paddingX, rowHeight),
                     MyGUI::Align::Left | MyGUI::Align::VCenter);
                 labelWidget->setTextAlign(MyGUI::Align::Left | MyGUI::Align::VCenter);
@@ -674,12 +714,13 @@ namespace MWGui
 
             mDynamicToolTipBox->setVisible(true);
             mDynamicToolTipBox->changeWidgetSkin(collapsed ? "HUD_Box" : "HUD_Box_NoTransp");
+            const char* tooltipTextSkin = collapsed ? getTooltipTextSkin() : "NormalText";
 
             for (const CollapsedRow& row : rows)
             {
                 if (row.mCenter)
                 {
-                    MyGUI::TextBox* label = mDynamicToolTipBox->createWidget<MyGUI::TextBox>("NormalText",
+                    MyGUI::TextBox* label = mDynamicToolTipBox->createWidget<MyGUI::TextBox>(tooltipTextSkin,
                         MyGUI::IntCoord(paddingX, y, width - paddingX * 2, rowHeight),
                         MyGUI::Align::Center | MyGUI::Align::VCenter);
                     label->setTextAlign(MyGUI::Align::Center | MyGUI::Align::VCenter);
@@ -687,7 +728,7 @@ namespace MWGui
                 }
                 else if (row.mLabelOnly)
                 {
-                    MyGUI::TextBox* label = mDynamicToolTipBox->createWidget<MyGUI::TextBox>("NormalText",
+                    MyGUI::TextBox* label = mDynamicToolTipBox->createWidget<MyGUI::TextBox>(tooltipTextSkin,
                         MyGUI::IntCoord(paddingX, y, width - paddingX * 2, rowHeight),
                         MyGUI::Align::Left | MyGUI::Align::VCenter);
                     label->setTextAlign(MyGUI::Align::Left | MyGUI::Align::VCenter);
@@ -698,7 +739,7 @@ namespace MWGui
                     const int labelWidth = width / 2 - paddingX * 2;
                     const int valueWidth = width - labelWidth - paddingX * 3;
 
-                    MyGUI::TextBox* label = mDynamicToolTipBox->createWidget<MyGUI::TextBox>("NormalText",
+                    MyGUI::TextBox* label = mDynamicToolTipBox->createWidget<MyGUI::TextBox>(tooltipTextSkin,
                         MyGUI::IntCoord(paddingX, y, labelWidth, rowHeight),
                         MyGUI::Align::Left | MyGUI::Align::VCenter);
                     label->setTextAlign(MyGUI::Align::Left | MyGUI::Align::VCenter);
@@ -706,7 +747,7 @@ namespace MWGui
 
                     if (row.mProgress)
                     {
-                        const int barWidth = std::max(0, static_cast<int>(valueWidth * row.mProgressScale));
+                        const int barWidth = std::min(std::max(0, valueWidth), sCollapsedTooltipProgressBarWidth);
                         const int barLeft = paddingX * 2 + labelWidth + (valueWidth - barWidth);
                         MyGUI::ProgressBar* bar = mDynamicToolTipBox->createWidget<MyGUI::ProgressBar>(
                             "MW_Progress_Red", MyGUI::IntCoord(barLeft, y, barWidth, rowHeight),
@@ -720,11 +761,12 @@ namespace MWGui
                         MyGUI::TextBox* text = bar->createWidget<MyGUI::TextBox>(
                             "ProgressText", MyGUI::IntCoord(0, textTop, barWidth, textHeight), MyGUI::Align::Stretch);
                         text->setTextAlign(MyGUI::Align::Center | MyGUI::Align::VCenter);
-                        text->setCaption(row.mProgressText);
+                        text->setCaption(
+                            row.mProgressText.empty() ? MyGUI::utility::toString(pos, "/", range) : row.mProgressText);
                     }
                     else
                     {
-                        MyGUI::TextBox* value = mDynamicToolTipBox->createWidget<MyGUI::TextBox>("NormalText",
+                        MyGUI::TextBox* value = mDynamicToolTipBox->createWidget<MyGUI::TextBox>(tooltipTextSkin,
                             MyGUI::IntCoord(paddingX * 2 + labelWidth, y, valueWidth, rowHeight),
                             MyGUI::Align::Right | MyGUI::Align::VCenter);
                         value->setTextAlign(MyGUI::Align::Right | MyGUI::Align::VCenter);
@@ -1538,7 +1580,7 @@ namespace MWGui
         };
 
         auto showEmptyControllerBar = [&](const MyGUI::IntCoord& winRect, int width) {
-            if (luaUiWindowsVisible)
+            if (luaUiWindowsVisible && (!activeControllerWindow || !activeControllerWindow->isVisible()))
                 return;
             const int height = 28;
             const int posY = std::max(0, winRect.top - height - 4);
@@ -1557,6 +1599,14 @@ namespace MWGui
                 showEmptyControllerBar(
                     activeWindow->mMainWidget->getAbsoluteCoord(), activeWindow->mMainWidget->getWidth());
         };
+        if (mDragDrop)
+        {
+            if (keepEmptyTooltipBar)
+                showEmptyControllerBarForActive(activeControllerWindow);
+            else
+                mDynamicToolTipBox->setVisible(false);
+            return;
+        }
         auto renderCollapsedTextBar = [&](const std::string& text, const MyGUI::IntCoord& winRect, int width) -> bool {
             if (text.empty())
                 return false;
@@ -1575,7 +1625,7 @@ namespace MWGui
             mDynamicToolTipBox->changeWidgetSkin("HUD_Box");
             setCoord(winRect.left, posY, width, barHeight);
 
-            MyGUI::TextBox* label = mDynamicToolTipBox->createWidget<MyGUI::TextBox>("NormalText",
+            MyGUI::TextBox* label = mDynamicToolTipBox->createWidget<MyGUI::TextBox>(getTooltipTextSkin(),
                 MyGUI::IntCoord(paddingX, y, width - paddingX * 2, rowHeight),
                 MyGUI::Align::Center | MyGUI::Align::VCenter);
             label->setTextAlign(MyGUI::Align::Center | MyGUI::Align::VCenter);
@@ -1703,6 +1753,7 @@ namespace MWGui
             mDynamicToolTipBox->setVisible(true);
             mDynamicToolTipBox->changeWidgetSkin("HUD_Box");
             setCoord(winRect.left, posY, winRect.width, collapsedHeight);
+            const char* tooltipTextSkin = getTooltipTextSkin();
 
             const int padding = 6;
             const int iconSize = 16;
@@ -1715,7 +1766,7 @@ namespace MWGui
 
             auto addValueWithIcon = [&](const std::string& caption, std::string_view iconTexture,
                                         const std::string& textName, const std::string& iconName) {
-                MyGUI::TextBox* text = mDynamicToolTipBox->createWidget<MyGUI::TextBox>("NormalText",
+                MyGUI::TextBox* text = mDynamicToolTipBox->createWidget<MyGUI::TextBox>(tooltipTextSkin,
                     MyGUI::IntCoord(0, textTop, 0, textHeight), MyGUI::Align::VStretch | MyGUI::Align::Right, textName);
                 text->setTextAlign(MyGUI::Align::Right | MyGUI::Align::VCenter);
                 text->setCaption(caption);
@@ -1765,7 +1816,7 @@ namespace MWGui
 
             const int nameRight = std::max(padding, leftMostText->getLeft() - padding * 2);
             const int nameWidth = std::max(0, nameRight - padding);
-            MyGUI::TextBox* nameText = mDynamicToolTipBox->createWidget<MyGUI::TextBox>("NormalText",
+            MyGUI::TextBox* nameText = mDynamicToolTipBox->createWidget<MyGUI::TextBox>(tooltipTextSkin,
                 MyGUI::IntCoord(padding, textTop, nameWidth, textHeight), MyGUI::Align::VStretch | MyGUI::Align::Left,
                 "CollapsedName");
             nameText->setTextAlign(MyGUI::Align::Left | MyGUI::Align::VCenter);
@@ -1773,9 +1824,11 @@ namespace MWGui
 
             const WeaponDamageInfo damageInfo = getWeaponDamageInfo(mFocusObject);
             const bool hasDamage = damageInfo.mMin > 0 || damageInfo.mMax > 0;
+            const ArmorRatingInfo armorInfo = getArmorRatingInfo(mFocusObject);
+            const bool hasArmor = mFocusObject.getType() == ESM::Armor::sRecordId;
             if (showChargeBar)
             {
-                const int maxBarWidth = 160;
+                const int maxBarWidth = sCollapsedTooltipProgressBarWidth;
                 const int minBarWidth = 48;
                 const int barHeight = 18;
 
@@ -1804,15 +1857,27 @@ namespace MWGui
             else if (hasDamage)
             {
                 std::ostringstream stats;
-                if (hasDamage)
-                    stats << "( " << damageInfo.mLabel << " " << damageInfo.mMin << " - " << damageInfo.mMax << " )";
+                stats << "( " << damageInfo.mLabel << " " << damageInfo.mMin << " - " << damageInfo.mMax << " )";
                 const int statsLeft = padding;
                 const int statsWidth = std::max(0, winRect.width - padding * 2);
-                MyGUI::TextBox* statsText = mDynamicToolTipBox->createWidget<MyGUI::TextBox>("NormalText",
+                MyGUI::TextBox* statsText = mDynamicToolTipBox->createWidget<MyGUI::TextBox>(tooltipTextSkin,
                     MyGUI::IntCoord(statsLeft, textTop, statsWidth, textHeight),
                     MyGUI::Align::VStretch | MyGUI::Align::Left, "CollapsedStats");
                 statsText->setTextAlign(MyGUI::Align::HCenter | MyGUI::Align::VCenter);
                 statsText->setCaption(stats.str());
+            }
+            else if (hasArmor)
+            {
+                std::string stats = "Armor: " + MyGUI::utility::toString(armorInfo.mRating);
+                if (armorInfo.mType)
+                    stats += std::string(" (") + armorInfo.mType + ')';
+                const int statsLeft = padding;
+                const int statsWidth = std::max(0, winRect.width - padding * 2);
+                MyGUI::TextBox* statsText = mDynamicToolTipBox->createWidget<MyGUI::TextBox>(tooltipTextSkin,
+                    MyGUI::IntCoord(statsLeft, textTop, statsWidth, textHeight),
+                    MyGUI::Align::VStretch | MyGUI::Align::Left, "CollapsedStats");
+                statsText->setTextAlign(MyGUI::Align::HCenter | MyGUI::Align::VCenter);
+                statsText->setCaption(stats);
             }
 
             return true;
@@ -1935,7 +2000,7 @@ namespace MWGui
             {
                 mFocusObject = MWWorld::Ptr();
                 mDynamicToolTipBox->setVisible(false);
-                if (controllerActive && !suppressControllerBar)
+                if (keepEmptyTooltipBar)
                 {
                     MyGUI::IntCoord barRect = controllerWinRect;
                     int barWidth = barRect.width;
@@ -1953,7 +2018,7 @@ namespace MWGui
                 // Offer amount dialog: keep the top tooltip strip visible but empty.
                 mFocusObject = MWWorld::Ptr();
                 mDynamicToolTipBox->setVisible(false);
-                if (controllerActive && !suppressControllerBar)
+                if (keepEmptyTooltipBar)
                 {
                     MyGUI::IntCoord barRect = controllerWinRect;
                     int barWidth = barRect.width;
@@ -1989,12 +2054,8 @@ namespace MWGui
             else if (!winMgr->getCursorVisible() && !winMgr->getControllerTooltipVisible()
                 && !(controllerActive && controllerTooltipAnchor && !winMgr->getControllerTooltipEnabled()))
             {
-                if (controllerActive && !suppressControllerBar)
-                {
-                    if (activeControllerWindow)
-                        showEmptyControllerBar(activeControllerWindow->mMainWidget->getAbsoluteCoord(),
-                            activeControllerWindow->mMainWidget->getWidth());
-                }
+                if (keepEmptyTooltipBar)
+                    showEmptyControllerBarForActive(activeControllerWindow);
                 return;
             }
 
@@ -2004,12 +2065,8 @@ namespace MWGui
             {
                 if (mFocusObject.isEmpty())
                 {
-                    if (controllerActive && !suppressControllerBar)
-                    {
-                        if (activeControllerWindow)
-                            showEmptyControllerBar(activeControllerWindow->mMainWidget->getAbsoluteCoord(),
-                                activeControllerWindow->mMainWidget->getWidth());
-                    }
+                    if (keepEmptyTooltipBar)
+                        showEmptyControllerBarForActive(activeControllerWindow);
                     return;
                 }
 
@@ -2053,12 +2110,8 @@ namespace MWGui
 
                 if (mRemainingDelay > 0)
                 {
-                    if (controllerActive && !suppressControllerBar)
-                    {
-                        if (activeControllerWindow)
-                            showEmptyControllerBar(activeControllerWindow->mMainWidget->getAbsoluteCoord(),
-                                activeControllerWindow->mMainWidget->getWidth());
-                    }
+                    if (keepEmptyTooltipBar)
+                        showEmptyControllerBarForActive(activeControllerWindow);
                     return;
                 }
 
@@ -2138,7 +2191,7 @@ namespace MWGui
                     }
                     if (focus == nullptr)
                     {
-                        if (controllerActive && !suppressControllerBar)
+                        if (keepEmptyTooltipBar)
                         {
                             showEmptyControllerBarForActive(activeControllerWindow);
                         }
@@ -2156,7 +2209,10 @@ namespace MWGui
 
                 if (isTooltipDisabled(focus))
                 {
-                    mDynamicToolTipBox->setVisible(false);
+                    if (keepEmptyTooltipBar)
+                        showEmptyControllerBarForActive(activeControllerWindow);
+                    else
+                        mDynamicToolTipBox->setVisible(false);
                     return;
                 }
 
@@ -2198,7 +2254,7 @@ namespace MWGui
                     }
                     if (!focus)
                     {
-                        if (controllerActive && !suppressControllerBar)
+                        if (keepEmptyTooltipBar)
                         {
                             showEmptyControllerBarForActive(activeControllerWindow);
                         }
@@ -2237,7 +2293,7 @@ namespace MWGui
                     }
                     if (focus == nullptr || focus->getUserString("ToolTipType").empty())
                     {
-                        if (controllerActive && !suppressControllerBar)
+                        if (keepEmptyTooltipBar)
                         {
                             showEmptyControllerBarForActive(activeControllerWindow);
                         }
@@ -2284,7 +2340,7 @@ namespace MWGui
                     {
                         // Marker widgets can still receive focus when partially visible or outside explored areas.
                         // In that case, ignore them for tooltip rendering so we don't hide the controller bar.
-                        if (controllerActive && !suppressControllerBar)
+                        if (keepEmptyTooltipBar)
                         {
                             std::string cellName;
                             if (MyGUI::Window* owner = getOwningWindow(focus))
@@ -2323,7 +2379,11 @@ namespace MWGui
                 {
                     mFocusObject = *focus->getUserData<MWWorld::Ptr>();
                     if (mFocusObject.isEmpty())
+                    {
+                        if (keepEmptyTooltipBar)
+                            showEmptyControllerBarForActive(activeControllerWindow);
                         return;
+                    }
 
                     focusItemCount = mFocusObject.getCellRef().getCount();
                     allowFocusBar = true;
@@ -2356,14 +2416,18 @@ namespace MWGui
                         = winMgr->getInventoryWindow()->getAvatarSelectedItem(relMousePos.left, relMousePos.top);
 
                     mFocusObject = item;
-                    if (!mFocusObject.isEmpty())
+                    if (mFocusObject.isEmpty())
                     {
-                        focusItemCount = mFocusObject.getCellRef().getCount();
-                        allowFocusBar = true;
-                        if (!controllerCollapseTooltip)
-                            tooltipSize = getToolTipViaPtr(
-                                mFocusObject.getCellRef().getCount(), false, false, tooltipWidth, true);
+                        if (keepEmptyTooltipBar)
+                            showEmptyControllerBarForActive(activeControllerWindow);
+                        return;
                     }
+
+                    focusItemCount = mFocusObject.getCellRef().getCount();
+                    allowFocusBar = true;
+                    if (!controllerCollapseTooltip)
+                        tooltipSize
+                            = getToolTipViaPtr(mFocusObject.getCellRef().getCount(), false, false, tooltipWidth, true);
                 }
                 else if (type == "Spell")
                 {
@@ -2416,6 +2480,7 @@ namespace MWGui
                                 += MWGui::ToolTips::getValueString(MWMechanics::calcSpellCost(*spell), "#{sCastCost}");
 
                         info.effects = std::move(effects);
+                        info.centerEffectsAsBlock = true;
                         return info;
                     };
 
@@ -2733,7 +2798,14 @@ namespace MWGui
         const MWWorld::Class& object = mFocusObject.getClass();
         if (!object.hasToolTip(mFocusObject))
         {
-            mDynamicToolTipBox->setVisible(false);
+            if (menuMode && forcedWidth > 0)
+            {
+                mDynamicToolTipBox->setVisible(true);
+                mDynamicToolTipBox->changeWidgetSkin("HUD_Box");
+                tooltipSize = MyGUI::IntSize(forcedWidth, 28);
+            }
+            else
+                mDynamicToolTipBox->setVisible(false);
         }
         else
         {
@@ -2892,7 +2964,8 @@ namespace MWGui
                     std::max(0, contentProbeHeight - totalSize.height)),
                 (!menuMode) ? MyGUI::Align::Stretch : (MyGUI::Align::Left | MyGUI::Align::Top));
 
-            MyGUI::IntCoord coord(0, 6, totalSize.width, 24);
+            const bool centerEffectsAsBlock = info.centerEffectsAsBlock;
+            MyGUI::IntCoord coord(0, 6, centerEffectsAsBlock ? 0 : totalSize.width, 24);
 
             Widgets::MWEffectListPtr effectsWidget
                 = effectArea->createWidget<Widgets::MWEffectList>("MW_StatName", coord, MyGUI::Align::Default);
@@ -2903,7 +2976,15 @@ namespace MWGui
             flag |= info.isIngredient ? Widgets::MWEffectList::EF_NoMagnitude : 0;
             flag |= info.isIngredient ? Widgets::MWEffectList::EF_Constant : 0;
             const bool centerEffects = menuMode ? true : (info.isPotion || info.isIngredient);
-            effectsWidget->createEffectWidgets(effectItems, effectArea, coord, centerEffects, flag);
+            effectsWidget->createEffectWidgets(
+                effectItems, effectArea, coord, centerEffects && !centerEffectsAsBlock, flag, centerEffectsAsBlock);
+
+            if (centerEffectsAsBlock)
+            {
+                const int centeredLeft = ((!menuMode) ? padding.left : contentLeft)
+                    + std::max(0, (((!menuMode) ? (300 - padding.left) : contentWidth) - coord.width) / 2);
+                effectArea->setCoord(centeredLeft, effectAreaTop, coord.width, effectArea->getHeight());
+            }
 
             if (menuMode)
                 effectArea->setSize(effectArea->getWidth(), std::max(effectArea->getHeight(), coord.top));
@@ -2921,7 +3002,8 @@ namespace MWGui
                     std::max(0, contentProbeHeight - totalSize.height)),
                 (!menuMode) ? MyGUI::Align::Stretch : (MyGUI::Align::Left | MyGUI::Align::Top));
 
-            MyGUI::IntCoord coord(0, 6, totalSize.width, 24);
+            const bool centerEnchantEffectsAsBlock = menuMode;
+            MyGUI::IntCoord coord(0, 6, centerEnchantEffectsAsBlock ? 0 : totalSize.width, 24);
 
             Widgets::MWEffectListPtr enchantWidget
                 = enchantArea->createWidget<Widgets::MWEffectList>("MW_StatName", coord, MyGUI::Align::Default);
@@ -2931,10 +3013,9 @@ namespace MWGui
             int flag
                 = (enchant->mData.mType == ESM::Enchantment::ConstantEffect) ? Widgets::MWEffectList::EF_Constant : 0;
             const bool centerEnchantEffects = false;
-            enchantWidget->createEffectWidgets(enchantEffectItems, enchantArea, coord, centerEnchantEffects, flag);
-
-            totalSize.height += coord.top - 6;
-            totalSize.width = std::max(totalSize.width, coord.width);
+            enchantWidget->createEffectWidgets(enchantEffectItems, enchantArea, coord,
+                centerEnchantEffects && !centerEnchantEffectsAsBlock, flag, centerEnchantEffectsAsBlock);
+            int enchantContentWidth = coord.width;
 
             int enchantAreaHeight = coord.top;
 
@@ -2954,21 +3035,19 @@ namespace MWGui
 
                 const int chargeWidth = maxChargeWidth;
                 const int chargeAndTextWidth = chargeWidth + chargeTextWidth;
-
-                totalSize.width = std::max(totalSize.width, chargeAndTextWidth);
-
-                chargeText->setCoord((totalSize.width - chargeAndTextWidth) / 2, coord.top + 6, chargeTextWidth, 18);
+                enchantContentWidth = std::max(enchantContentWidth, chargeAndTextWidth);
+                chargeText->setCoord(
+                    (enchantContentWidth - chargeAndTextWidth) / 2, coord.top + 6, chargeTextWidth, 18);
 
                 MyGUI::IntCoord chargeCoord;
-                if (totalSize.width < chargeWidth)
+                if (enchantContentWidth < chargeWidth)
                 {
-                    totalSize.width = chargeWidth;
                     chargeCoord = MyGUI::IntCoord(0, coord.top + 6, chargeWidth, 18);
                 }
                 else
                 {
-                    chargeCoord = MyGUI::IntCoord(
-                        (totalSize.width - chargeAndTextWidth) / 2 + chargeTextWidth, coord.top + 6, chargeWidth, 18);
+                    chargeCoord = MyGUI::IntCoord((enchantContentWidth - chargeAndTextWidth) / 2 + chargeTextWidth,
+                        coord.top + 6, chargeWidth, 18);
                 }
                 Widgets::MWDynamicStatPtr chargeWidget = enchantArea->createWidget<Widgets::MWDynamicStat>(
                     "MW_ChargeBar", chargeCoord, MyGUI::Align::Default);
@@ -2977,6 +3056,16 @@ namespace MWGui
 
                 enchantAreaHeight += 24;
             }
+
+            if (centerEnchantEffectsAsBlock)
+            {
+                const int centeredLeft = ((!menuMode) ? padding.left : contentLeft)
+                    + std::max(0, (((!menuMode) ? (300 - padding.left) : contentWidth) - enchantContentWidth) / 2);
+                enchantArea->setCoord(centeredLeft, enchantAreaTop, enchantContentWidth, enchantArea->getHeight());
+            }
+
+            totalSize.height += coord.top - 6;
+            totalSize.width = std::max(totalSize.width, enchantContentWidth);
 
             if (menuMode)
                 enchantArea->setSize(enchantArea->getWidth(), std::max(enchantArea->getHeight(), enchantAreaHeight));

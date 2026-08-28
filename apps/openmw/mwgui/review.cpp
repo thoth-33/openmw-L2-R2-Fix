@@ -37,7 +37,8 @@ namespace
         if (!parent)
             return nullptr;
 
-        auto* highlight = parent->createWidget<MyGUI::Widget>("ControllerHighlight", coord, MyGUI::Align::Default);
+        auto* highlight
+            = parent->createWidget<MyGUI::Widget>(getControllerHighlightSkin(), coord, MyGUI::Align::Default);
         highlight->setNeedMouseFocus(false);
         highlight->setDepth(1);
         highlight->setVisible(false);
@@ -451,7 +452,7 @@ namespace MWGui
 
         mHealth->setValue(current, modified);
         std::string valStr = MyGUI::utility::toString(current) + " / " + MyGUI::utility::toString(modified);
-        mHealth->setUserString("Caption_HealthDescription", "#{sHealthDesc}\n" + valStr);
+        mHealth->setUserString("Caption_HealthDescription", "#{sHealthDesc}");
         const std::string label
             = std::string(MWBase::Environment::get().getWindowManager()->getGameSettingString("sHealth", "Health"));
         mHealth->setUserString("CollapsedLabel", label);
@@ -465,7 +466,7 @@ namespace MWGui
 
         mMagicka->setValue(current, modified);
         std::string valStr = MyGUI::utility::toString(current) + " / " + MyGUI::utility::toString(modified);
-        mMagicka->setUserString("Caption_HealthDescription", "#{sMagDesc}\n" + valStr);
+        mMagicka->setUserString("Caption_HealthDescription", "#{sMagDesc}");
         const std::string label
             = std::string(MWBase::Environment::get().getWindowManager()->getGameSettingString("sMagic", "Magicka"));
         mMagicka->setUserString("CollapsedLabel", label);
@@ -479,7 +480,7 @@ namespace MWGui
 
         mFatigue->setValue(current, modified);
         std::string valStr = MyGUI::utility::toString(current) + " / " + MyGUI::utility::toString(modified);
-        mFatigue->setUserString("Caption_HealthDescription", "#{sFatDesc}\n" + valStr);
+        mFatigue->setUserString("Caption_HealthDescription", "#{sFatDesc}");
         const std::string label
             = std::string(MWBase::Environment::get().getWindowManager()->getGameSettingString("sFatigue", "Fatigue"));
         mFatigue->setUserString("CollapsedLabel", label);
@@ -799,7 +800,7 @@ namespace MWGui
                 {
                     const MyGUI::IntCoord rowCoord(coord1.left, rowTop, coord1.width + coord2.width, coord1.height);
                     highlight = mSkillView->createWidget<MyGUI::Widget>(
-                        "ControllerHighlight", rowCoord, MyGUI::Align::Default);
+                        getControllerHighlightSkin(), rowCoord, MyGUI::Align::Default);
                     highlight->setNeedMouseFocus(false);
                     highlight->setDepth(1);
                     highlight->setVisible(false);
@@ -908,7 +909,7 @@ namespace MWGui
                     {
                         const MyGUI::IntCoord rowCoord(coord1.left, rowTop, coord1.width + coord2.width, coord1.height);
                         highlight = mSkillView->createWidget<MyGUI::Widget>(
-                            "ControllerHighlight", rowCoord, MyGUI::Align::Default);
+                            getControllerHighlightSkin(), rowCoord, MyGUI::Align::Default);
                         highlight->setNeedMouseFocus(false);
                         highlight->setDepth(1);
                         highlight->setVisible(false);
@@ -940,7 +941,7 @@ namespace MWGui
                     {
                         const MyGUI::IntCoord rowCoord(coord1.left, rowTop, coord1.width + coord2.width, coord1.height);
                         highlight = mSkillView->createWidget<MyGUI::Widget>(
-                            "ControllerHighlight", rowCoord, MyGUI::Align::Default);
+                            getControllerHighlightSkin(), rowCoord, MyGUI::Align::Default);
                         highlight->setNeedMouseFocus(false);
                         highlight->setDepth(1);
                         highlight->setVisible(false);
@@ -972,7 +973,7 @@ namespace MWGui
                     {
                         const MyGUI::IntCoord rowCoord(coord1.left, rowTop, coord1.width + coord2.width, coord1.height);
                         highlight = mSkillView->createWidget<MyGUI::Widget>(
-                            "ControllerHighlight", rowCoord, MyGUI::Align::Default);
+                            getControllerHighlightSkin(), rowCoord, MyGUI::Align::Default);
                         highlight->setNeedMouseFocus(false);
                         highlight->setDepth(1);
                         highlight->setVisible(false);
@@ -1160,8 +1161,6 @@ namespace MWGui
     void ReviewDialog::updateControllerFocus(size_t prevFocus, size_t newFocus)
     {
         MWBase::WindowManager* winMgr = MWBase::Environment::get().getWindowManager();
-        if (Settings::gui().mControllerMenus)
-            winMgr->setCursorVisible(false);
 
         if (prevFocus < mControllerItems.size())
         {

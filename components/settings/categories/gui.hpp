@@ -26,7 +26,7 @@ namespace Settings
         SettingValue<bool> mUseRecommendedScalingDefaults{ mIndex, "GUI", "use recommended scaling defaults", true };
         SettingValue<bool> mSettingsWindowIgnoreScaling{ mIndex, "GUI", "settings window ignore scaling", false };
         SettingValue<int> mFontSize{ mIndex, "GUI", "font size", makeClampSanitizerInt(12, 25) };
-        SettingValue<int> mJournalFontSize{ mIndex, "GUI", "journal font size", 16, makeClampSanitizerInt(12, 25) };
+        SettingValue<int> mJournalFontSize{ mIndex, "GUI", "journal font size", 16, makeClampSanitizerInt(12, 22) };
         SettingValue<float> mMenuTransparency{ mIndex, "GUI", "menu transparency", makeClampSanitizerFloat(0, 1) };
         SettingValue<float> mTooltipDelay{ mIndex, "GUI", "tooltip delay", makeMaxSanitizerFloat(0) };
         SettingValue<bool> mStretchMenuBackground{ mIndex, "GUI", "stretch menu background" };
@@ -52,9 +52,14 @@ namespace Settings
         SettingValue<std::string> mVirtualKeyboardLayoutSecondary{ mIndex, "GUI", "virtual keyboard layout secondary" };
         SettingValue<bool> mColorTopicEnable{ mIndex, "GUI", "color topic enable" };
         SettingValue<bool> mXboxStyledDialog{ mIndex, "GUI", "xbox styled dialog" };
+        SettingValue<bool> mXboxFontColors{ mIndex, "GUI", "xbox font colors" };
+        SettingValue<bool> mXboxHudMargins{ mIndex, "GUI", "xbox hud margins" };
         SettingValue<bool> mXboxAlchemyUi{ mIndex, "GUI", "xbox alchemy ui", true };
         SettingValue<bool> mXboxStyledMinimap{ mIndex, "GUI", "xbox styled minimap", true };
-        SettingValue<bool> mXboxStyledFonts{ mIndex, "GUI", "xbox styled fonts" };
+        SettingValue<bool> mXboxSplashScreens{ mIndex, "GUI", "xbox splash screens", true };
+        SettingValue<bool> mLongerLoadingScreens{ mIndex, "GUI", "longer loading screens", false };
+        SettingValue<std::string> mDefaultFont{ mIndex, "GUI", "default font", "MontserratMedium" };
+        SettingValue<std::string> mDialogueAndBookFont{ mIndex, "GUI", "dialogue and book font", "MontserratSemiBold" };
         SettingValue<bool> mXboxTabOrder{ mIndex, "GUI", "xbox tab order", false };
         SettingValue<MyGUI::Colour> mColorTopicSpecific{ mIndex, "GUI", "color topic specific" };
         SettingValue<MyGUI::Colour> mColorTopicSpecificOver{ mIndex, "GUI", "color topic specific over" };

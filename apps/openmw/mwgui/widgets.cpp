@@ -14,6 +14,7 @@
 #include <components/esm3/loadspel.hpp>
 #include <components/misc/resourcehelpers.hpp>
 #include <components/resource/resourcesystem.hpp>
+#include <components/settings/values.hpp>
 
 #include "textcolours.hpp"
 
@@ -72,7 +73,8 @@ namespace MWGui::Widgets
     void MWSkill::setStateSelected(bool selected)
     {
         const TextColours& textColours{ MWBase::Environment::get().getWindowManager()->getTextColours() };
-        mSkillNameWidget->setTextColour(selected ? textColours.link : textColours.normal);
+        const MyGUI::Colour& selectedColour = Settings::gui().mXboxFontColors ? textColours.active : textColours.link;
+        mSkillNameWidget->setTextColour(selected ? selectedColour : textColours.normal);
     }
 
     void MWSkill::onClicked(MyGUI::Widget* /*sender*/)
@@ -163,7 +165,8 @@ namespace MWGui::Widgets
     void MWAttribute::setStateSelected(bool selected)
     {
         const TextColours& textColours{ MWBase::Environment::get().getWindowManager()->getTextColours() };
-        mAttributeNameWidget->setTextColour(selected ? textColours.link : textColours.normal);
+        const MyGUI::Colour& selectedColour = Settings::gui().mXboxFontColors ? textColours.active : textColours.link;
+        mAttributeNameWidget->setTextColour(selected ? selectedColour : textColours.normal);
     }
 
     void MWAttribute::initialiseOverride()
@@ -275,8 +278,8 @@ namespace MWGui::Widgets
         updateWidgets();
     }
 
-    void MWEffectList::createEffectWidgets(
-        std::vector<MyGUI::Widget*>& effects, MyGUI::Widget* creator, MyGUI::IntCoord& coord, bool center, int flags)
+    void MWEffectList::createEffectWidgets(std::vector<MyGUI::Widget*>& effects, MyGUI::Widget* creator,
+        MyGUI::IntCoord& coord, bool center, int flags, bool centerAsBlock)
     {
         // We don't know the width of all the elements beforehand, so we do it in
         // 2 steps: first, create all widgets and check their width....
@@ -298,19 +301,29 @@ namespace MWGui::Widgets
         }
 
         // ... then adjust the size for all widgets
+        const int centeredBlockLeft
+            = (center && centerAsBlock && creator) ? std::max(0, (creator->getWidth() - maxwidth) / 2) : 0;
         for (MyGUI::Widget* effectWidget : effects)
         {
             effect = effectWidget->castType<MWSpellEffect>();
-            bool needcenter = center && (maxwidth > effect->getRequestedWidth());
-            int diff = maxwidth - effect->getRequestedWidth();
-            if (needcenter)
+            if (center && centerAsBlock)
             {
                 effect->setCoord(
-                    diff / 2, effect->getCoord().top, effect->getRequestedWidth(), effect->getCoord().height);
+                    centeredBlockLeft, effect->getCoord().top, effect->getRequestedWidth(), effect->getCoord().height);
             }
             else
             {
-                effect->setCoord(0, effect->getCoord().top, effect->getRequestedWidth(), effect->getCoord().height);
+                bool needcenter = center && (maxwidth > effect->getRequestedWidth());
+                int diff = maxwidth - effect->getRequestedWidth();
+                if (needcenter)
+                {
+                    effect->setCoord(
+                        diff / 2, effect->getCoord().top, effect->getRequestedWidth(), effect->getCoord().height);
+                }
+                else
+                {
+                    effect->setCoord(0, effect->getCoord().top, effect->getRequestedWidth(), effect->getCoord().height);
+                }
             }
         }
 

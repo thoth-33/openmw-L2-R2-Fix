@@ -4,6 +4,8 @@ endif()
 
 set(BUILTIN_DATA_FILES
     textures/omw_map_color_palette.dds
+    textures/xbox/loading_bar.tga
+    textures/xbox/loading_bar_background.tga
     textures/omw_menu_scroll_down.dds
     textures/omw_menu_scroll_up.dds
     textures/omw_menu_scroll_left.dds
@@ -48,6 +50,42 @@ set(BUILTIN_DATA_FILES
     textures/omw_xbox_button_rb.dds
     textures/omw_xbox_button_rb_BLACK.dds
     textures/omw_xbox_button_rt.dds
+    textures/omw_psx_button_circle_monochrome.dds
+    textures/omw_psx_button_dpad_monochrome.dds
+    textures/omw_psx_button_square_monochrome.dds
+    textures/omw_psx_button_triangle_monochrome.dds
+    textures/omw_psx_button_x_monochrome.dds
+    textures/omw_steam_button_a_monochrome.dds
+    textures/omw_steam_button_b_monochrome.dds
+    textures/omw_steam_button_dpad_monochrome.dds
+    textures/omw_steam_button_l1_monochrome.dds
+    textures/omw_steam_button_l2_monochrome.dds
+    textures/omw_steam_button_l3_monochrome.dds
+    textures/omw_steam_button_lstick_monochrome.dds
+    textures/omw_steam_button_menu_monochrome.dds
+    textures/omw_steam_button_r1_monochrome.dds
+    textures/omw_steam_button_r2_monochrome.dds
+    textures/omw_steam_button_r3_monochrome.dds
+    textures/omw_steam_button_rstick_monochrome.dds
+    textures/omw_steam_button_view_monochrome.dds
+    textures/omw_steam_button_x_monochrome.dds
+    textures/omw_steam_button_y_monochrome.dds
+    textures/omw_switch_button_l_monochrome.dds
+    textures/omw_switch_button_r_monochrome.dds
+    textures/omw_switch_button_zl_monochrome.dds
+    textures/omw_switch_button_zr_monochrome.dds
+    textures/omw_xbox_button_lb_monochrome.dds
+    textures/omw_xbox_button_lt_monochrome.dds
+    textures/omw_xbox_button_rb_monochrome.dds
+    textures/omw_xbox_button_rt_monochrome.dds
+    textures/omw_xbox_classic_button_a.dds
+    textures/omw_xbox_classic_button_b.dds
+    textures/omw_xbox_classic_button_lb_white.dds
+    textures/omw_xbox_classic_button_lt.dds
+    textures/omw_xbox_classic_button_rb_black.dds
+    textures/omw_xbox_classic_button_rt.dds
+    textures/omw_xbox_classic_button_x.dds
+    textures/omw_xbox_classic_button_y.dds
     textures/omw_gamecube_button_a.dds
     textures/omw_gamecube_button_b.dds
     textures/omw_gamecube_button_x.dds
@@ -173,7 +211,6 @@ set(BUILTIN_DATA_FILES
     scripts/omw/mwui/space.lua
     scripts/omw/mwui/init.lua
     scripts/omw/skillhandlers.lua
-    scripts/omw/skillframework_stats_bridge.lua
     scripts/omw/crimes.lua
     scripts/omw/ui.lua
     scripts/omw/usehandlers.lua
@@ -215,12 +252,16 @@ set(BUILTIN_DATA_FILES
     textures/tx_goldicon.dds
     textures/weight.dds
     mygui/openmw_count_window.layout
+    mygui/openmw_barter_offer_window.layout
     mygui/openmw_dialogue_window.layout
     mygui/openmw_dialogue_window.skin.xml
     mygui/openmw_edit.skin.xml
     mygui/openmw_hud_box.skin.xml
     mygui/openmw_hud_energybar.skin.xml
     mygui/openmw_hud.layout
+    mygui/openmw_hud_xbox_margins.layout
+    mygui/openmw_hud_xbox_margins_minimap.layout
+    mygui/openmw_hud_xbox_minimap.layout
     mygui/openmw_infobox.layout
     mygui/openmw_interactive_messagebox.layout
     mygui/openmw_interactive_messagebox_notransp.layout
@@ -265,6 +306,7 @@ set(BUILTIN_DATA_FILES
     mygui/openmw_magicselection_dialog.layout
     mygui/openmw_spell_buying_window.layout
     mygui/openmw_loading_screen.layout
+    mygui/openmw_loading_screen_xbox.layout
     mygui/openmw_levelup_dialog.layout
     mygui/openmw_wait_dialog.layout
     mygui/openmw_wait_dialog_progressbar.layout
@@ -293,5 +335,11 @@ set(BUILTIN_DATA_FILES
 )
 
 foreach (f ${BUILTIN_DATA_FILES})
+    copy_resource_file("${CMAKE_CURRENT_SOURCE_DIR}/${f}" "${OPENMW_RESOURCES_ROOT}" "resources/vfs/${f}")
+endforeach (f)
+
+# Bundle every engine splash image placed under textures/splash.
+file(GLOB_RECURSE SPLASH_SCREEN_FILES CONFIGURE_DEPENDS RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}" "textures/splash/*")
+foreach (f ${SPLASH_SCREEN_FILES})
     copy_resource_file("${CMAKE_CURRENT_SOURCE_DIR}/${f}" "${OPENMW_RESOURCES_ROOT}" "resources/vfs/${f}")
 endforeach (f)

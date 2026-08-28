@@ -1587,14 +1587,6 @@ Les logs et préférences modifiées y seront sauvegardés.</translation>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Xbox</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>PlayStation</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>Use classic water shader files and textures when available.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -1632,14 +1624,6 @@ Les logs et préférences modifiées y seront sauvegardés.</translation>
     </message>
     <message>
         <source>XBOX Styled Minimap</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Use Montserrat fonts for Xbox-style UI. Disable to use MysticCards.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>XBOX Styled Fonts</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -1691,11 +1675,91 @@ Les logs et préférences modifiées y seront sauvegardés.</translation>
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <source>Primary UI font. Lists detected .omwfont files from active fonts folders, excluding DemonicLetters.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Default Font</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Font used for dialogue, books, and journal book pages.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Dialogue &amp; Book Font</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Size of text in journal, books, and scrolls.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Journal Font Size</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Use the original Xbox font colour palette for standard interface text, controls, and status bars.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>XBOX Font Colors</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Use the original Xbox HUD safe-area margins. Also applies to the top-left Xbox-styled minimap.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>XBOX HUD Margins</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Show the original Xbox splash screens with their matching loading bar while loading the game.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>XBOX Loading Screens</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Keep splash screens visible for a random 10 to 25 seconds with a simulated loading bar that moves in bursts.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Longer Loading Screens</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Decodes audio to sound closer to the original Xbox.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>XBOX Audio Quality</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Steam (Monochrome)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>XBOX (Classic)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>XBOX (Monochrome)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Playstation</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Playstation (Monochrome)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Nintendo Switch (Monochrome)</source>
         <translation type="unfinished"></translation>
     </message>
 </context>

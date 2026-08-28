@@ -124,6 +124,19 @@ namespace MWGui
         mFilterEdit = nullptr;
         mTradeInfoPane->setVisible(false);
 
+        if (Settings::gui().mXboxFontColors)
+        {
+            const auto applyTabSkin = [](MyGUI::Button* button, const char* caption) {
+                button->changeWidgetSkin("MW_Button_XboxInventoryTab");
+                button->setCaptionWithReplacing(MyGUI::UString(caption));
+            };
+            applyTabSkin(mFilterAll, "#{sAllTab}");
+            applyTabSkin(mFilterWeapon, "#{sWeaponTab}");
+            applyTabSkin(mFilterApparel, "#{sApparelTab}");
+            applyTabSkin(mFilterMagic, "#{sMagicTab}");
+            applyTabSkin(mFilterMisc, "#{sMiscTab}");
+        }
+
         mAvatarImage->eventMouseButtonClick += MyGUI::newDelegate(this, &InventoryWindow::onAvatarClicked);
         mAvatarImage->setRenderItemTexture(mPreviewTexture.get());
         // The widget is Y-down, the RTT image is Y-up, so this UV is inverted
@@ -146,7 +159,7 @@ namespace MWGui
         if (mCategories)
         {
             mControllerTabHighlight = mCategories->createWidget<MyGUI::Widget>(
-                "ControllerHighlight", MyGUI::IntCoord(0, 0, 0, 0), MyGUI::Align::Default);
+                getControllerHighlightSkin(), MyGUI::IntCoord(0, 0, 0, 0), MyGUI::Align::Default);
             mControllerTabHighlight->setNeedMouseFocus(false);
             mControllerTabHighlight->setVisible(false);
         }
@@ -388,7 +401,6 @@ namespace MWGui
                 mControllerTabHighlight->setVisible(false);
             mItemView->setActiveControllerWindow(true);
             mItemView->refreshControllerFocus();
-            MWBase::Environment::get().getWindowManager()->setCursorVisible(false);
         }
     }
 
@@ -700,8 +712,6 @@ namespace MWGui
             notifyContentChanged();
         }
         adjustPanes();
-        if (Settings::gui().mControllerMenus)
-            MWBase::Environment::get().getWindowManager()->setCursorVisible(false);
 
         mItemTransfer->addTarget(*mItemView);
     }
@@ -1235,8 +1245,8 @@ namespace MWGui
                 break;
             case MWGui::GM_Barter:
                 mControllerButtons.mA = "#{Interface:Sell}";
-                mControllerButtons.mB = "#{Interface:Cancel}";
-                mControllerButtons.mX = "#{Interface:Offer}";
+                mControllerButtons.mB = "#{Interface:Back}";
+                mControllerButtons.mX.clear();
                 mControllerButtons.mY = "#{Interface:Info}";
                 mControllerButtons.mL2 = "#{Interface:Barter}";
                 break;
@@ -1268,7 +1278,6 @@ namespace MWGui
 
         if (Settings::gui().mControllerMenus)
         {
-            MWBase::Environment::get().getWindowManager()->setCursorVisible(false);
             if (arg.button == SDL_CONTROLLER_BUTTON_LEFTSHOULDER || arg.button == SDL_CONTROLLER_BUTTON_RIGHTSHOULDER)
             {
                 if (mControllerTabWidgets.empty())
@@ -1330,6 +1339,11 @@ namespace MWGui
 
         if (arg.button == SDL_CONTROLLER_BUTTON_B)
         {
+            if (mGuiMode == MWGui::GM_Barter)
+            {
+                MWBase::Environment::get().getWindowManager()->getTradeWindow()->onControllerButtonEvent(arg);
+                return true;
+            }
             if (mFilterEdit && !mFilterEdit->getCaption().empty())
             {
                 clearFilter();
@@ -1365,11 +1379,7 @@ namespace MWGui
             }
             else if (mGuiMode == MWGui::GM_Barter)
             {
-                // Offer. Pass the button press to the barter window and let it do the logic
-                // of making an offer.
-                MWGui::TradeWindow* tradeWindow = static_cast<MWGui::TradeWindow*>(
-                    MWBase::Environment::get().getWindowManager()->getGuiModeWindows(mGuiMode).at(1));
-                tradeWindow->onControllerButtonEvent(arg);
+                MWBase::Environment::get().getWindowManager()->getTradeWindow()->onControllerButtonEvent(arg);
             }
         }
         else
@@ -1404,7 +1414,6 @@ namespace MWGui
 
         if (mFilterEdit && active && winMgr->getMode() != MWGui::GM_Barter)
             clearFilter();
-        winMgr->setCursorVisible(false);
         if (!active)
             mControllerTabsActive = false;
         if (active && Settings::gui().mControllerMenus && !mControllerTabWidgets.empty()
@@ -1416,7 +1425,6 @@ namespace MWGui
         mItemView->setActiveControllerWindow(active && !mControllerTabsActive);
         if (active && !mControllerTabsActive)
             mItemView->refreshControllerFocus();
-        winMgr->setCursorVisible(false);
         if (active)
         {
             adjustPanes();

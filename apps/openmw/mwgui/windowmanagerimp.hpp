@@ -185,6 +185,7 @@ namespace MWGui
         /// \todo investigate, if we really need to expose every single lousy UI element to the outside world
         MWGui::InventoryWindow* getInventoryWindow() override;
         MWGui::CountDialog* getCountDialog() override;
+        MWGui::BarterOfferDialog* getBarterOfferDialog() override;
         MWGui::ConfirmationDialog* getConfirmationDialog() override;
         MWGui::TradeWindow* getTradeWindow() override;
         MWGui::HUD* getHud() override;
@@ -406,6 +407,7 @@ namespace MWGui
         void updateControllerButtonsOverlay() override;
         bool toggleVirtualKeyboard() override;
         bool isVirtualKeyboardVisible() const override;
+        bool isVirtualKeyboardOpenedFromLua() const override { return mVirtualKeyboardOpenedFromLua; }
 
         // Used in Lua bindings
         const std::vector<GuiMode>& getGuiModeStack() const override { return mGuiModes; }
@@ -458,6 +460,7 @@ namespace MWGui
         ScrollWindow* mScrollWindow;
         BookWindow* mBookWindow;
         CountDialog* mCountDialog;
+        BarterOfferDialog* mBarterOfferDialog;
         TradeWindow* mTradeWindow;
         SettingsWindow* mSettingsWindow;
         ConfirmationDialog* mConfirmationDialog;
@@ -475,6 +478,7 @@ namespace MWGui
         DebugWindow* mDebugWindow;
         VirtualKeyboard* mVirtualKeyboard;
         std::vector<WindowBase*> mVirtualKeyboardHiddenWindows;
+        bool mVirtualKeyboardOpenedFromLua = false;
         PostProcessorHud* mPostProcessorHud;
         JailScreen* mJailScreen;
         ContainerWindow* mContainerWindow;
@@ -496,12 +500,6 @@ namespace MWGui
         bool mLuaHudLayerVisible = true;
         bool mCursorVisible;
         bool mCursorActive;
-        bool mLuaUiWantsCursor = false;
-        bool mHasSavedLuaUiCursorState = false;
-        bool mSavedLuaUiCursorVisible = true;
-        bool mSavedLuaUiCursorActive = true;
-        bool mHasSavedGamepadGuiCursorEnabled = false;
-        bool mSavedGamepadGuiCursorEnabled = false;
 
         int mPlayerBounty;
 

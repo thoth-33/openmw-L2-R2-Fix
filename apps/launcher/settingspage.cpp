@@ -12,11 +12,13 @@
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QMenu>
+#include <QSet>
 #include <QSignalBlocker>
 #include <QString>
 
 #include <components/config/gamesettings.hpp>
 #include <components/files/qtconversion.hpp>
+#include <components/misc/guiscaling.hpp>
 #include <components/settings/values.hpp>
 
 #include "utils/openalutil.hpp"
@@ -41,6 +43,26 @@ namespace
     void saveSettingFloat(const QDoubleSpinBox& spinBox, Settings::SettingValue<float>& value)
     {
         value.set(static_cast<float>(spinBox.value()));
+    }
+
+    void setComboBoxValue(QComboBox& comboBox, const std::string& value)
+    {
+        const QString currentValue = QString::fromStdString(value);
+        int index = comboBox.findData(currentValue);
+        if (index == -1)
+        {
+            comboBox.addItem(currentValue, currentValue);
+            index = comboBox.count() - 1;
+        }
+        comboBox.setCurrentIndex(index);
+    }
+
+    std::string getComboBoxValue(const QComboBox& comboBox)
+    {
+        const QVariant value = comboBox.currentData();
+        if (value.isValid())
+            return value.toString().toStdString();
+        return comboBox.currentText().toStdString();
     }
 
     void loadSettingInt(const Settings::SettingValue<int>& value, QComboBox& comboBox)
@@ -91,14 +113,24 @@ namespace
     {
         if (value == "steam")
             return 1;
-        if (value == "xbox")
+        if (value == "steam_monochrome")
             return 2;
-        if (value == "playstation")
+        if (value == "xbox")
             return 3;
-        if (value == "switch")
+        if (value == "xbox_classic")
             return 4;
-        if (value == "gamecube")
+        if (value == "xbox_monochrome")
             return 5;
+        if (value == "playstation")
+            return 6;
+        if (value == "playstation_monochrome")
+            return 7;
+        if (value == "switch")
+            return 8;
+        if (value == "switch_monochrome")
+            return 9;
+        if (value == "gamecube")
+            return 10;
         return 0;
     }
 
@@ -109,65 +141,26 @@ namespace
             case 1:
                 return "steam";
             case 2:
-                return "xbox";
+                return "steam_monochrome";
             case 3:
-                return "playstation";
+                return "xbox";
             case 4:
-                return "switch";
+                return "xbox_classic";
             case 5:
+                return "xbox_monochrome";
+            case 6:
+                return "playstation";
+            case 7:
+                return "playstation_monochrome";
+            case 8:
+                return "switch";
+            case 9:
+                return "switch_monochrome";
+            case 10:
                 return "gamecube";
             default:
                 return "auto";
         }
-    }
-
-    struct RecommendedScalingDefaults
-    {
-        int width;
-        int height;
-        double interfaceScaling;
-        double dialogueScaling;
-        double settingsScaling;
-    };
-
-    constexpr std::array<RecommendedScalingDefaults, 21> recommendedScalingDefaults = {
-        RecommendedScalingDefaults{ 640, 480, 1.0, 1.0, 0.85 },
-        RecommendedScalingDefaults{ 720, 480, 1.0, 1.0, 0.85 },
-        RecommendedScalingDefaults{ 720, 576, 1.0, 1.2, 1.0 },
-        RecommendedScalingDefaults{ 800, 600, 1.2, 1.4, 1.0 },
-        RecommendedScalingDefaults{ 1024, 768, 1.25, 1.45, 1.05 },
-        RecommendedScalingDefaults{ 1152, 864, 1.45, 1.65, 1.25 },
-        RecommendedScalingDefaults{ 1280, 720, 1.45, 1.65, 1.25 },
-        RecommendedScalingDefaults{ 1280, 800, 1.65, 2.0, 1.4 },
-        RecommendedScalingDefaults{ 1280, 960, 1.65, 2.0, 1.4 },
-        RecommendedScalingDefaults{ 1280, 1024, 1.65, 2.0, 1.4 },
-        RecommendedScalingDefaults{ 1360, 768, 1.55, 1.85, 1.3 },
-        RecommendedScalingDefaults{ 1366, 768, 1.55, 1.85, 1.3 },
-        RecommendedScalingDefaults{ 1440, 1080, 1.85, 2.15, 1.55 },
-        RecommendedScalingDefaults{ 1600, 900, 1.75, 2.05, 1.5 },
-        RecommendedScalingDefaults{ 1600, 1200, 1.95, 2.35, 1.65 },
-        RecommendedScalingDefaults{ 1680, 1050, 1.85, 2.25, 1.55 },
-        RecommendedScalingDefaults{ 1920, 1080, 1.85, 2.25, 1.55 },
-        RecommendedScalingDefaults{ 1920, 1200, 1.95, 2.35, 1.65 },
-        RecommendedScalingDefaults{ 1920, 1440, 2.35, 2.75, 2.0 },
-        RecommendedScalingDefaults{ 2560, 1440, 2.35, 2.75, 2.0 },
-        RecommendedScalingDefaults{ 3840, 2160, 2.65, 3.15, 2.25 },
-    };
-
-    bool tryGetRecommendedScaling(
-        int width, int height, double& interfaceScaling, double& dialogueScaling, double& settingsScaling)
-    {
-        for (const auto& entry : recommendedScalingDefaults)
-        {
-            if (entry.width == width && entry.height == height)
-            {
-                interfaceScaling = entry.interfaceScaling;
-                dialogueScaling = entry.dialogueScaling;
-                settingsScaling = entry.settingsScaling;
-                return true;
-            }
-        }
-        return false;
     }
 
     enum FileTypeRoles
@@ -195,6 +188,18 @@ namespace
         FileType{ Role_OpenMWLog, "openmw.log", false },
         FileType{ Role_OpenMWCSLog, "openmw-cs.log", false },
         FileType{ Role_SettingsCfg, "settings.cfg", true },
+    };
+
+    struct BuiltinFontOption
+    {
+        const char* id;
+        const char* label;
+    };
+
+    constexpr std::array defaultFontFallbacks{
+        BuiltinFontOption{ "magic_cards_regular", "magic_cards_regular (classic)" },
+        BuiltinFontOption{ "century_gothic_font_regular", "century_gothic_font_regular (classic)" },
+        BuiltinFontOption{ "century_gothic_big", "century_gothic_big (classic)" },
     };
 }
 
@@ -291,8 +296,14 @@ void Launcher::SettingsPage::on_skipMenuCheckBox_stateChanged(int state)
     startDefaultCharacterAtField->setEnabled(state == Qt::Checked);
 }
 
+void Launcher::SettingsPage::slotXboxSplashScreensToggled(bool checked)
+{
+    longerLoadingScreensCheckBox->setEnabled(checked);
+}
+
 void Launcher::SettingsPage::on_recommendedScalingDefaultsCheckBox_stateChanged(int state)
 {
+    setCustomScalingControlsEnabled(state != Qt::Checked);
     if (state == Qt::Checked)
     {
         int width = mLastResolutionWidth;
@@ -509,6 +520,7 @@ bool Launcher::SettingsPage::loadSettings()
             }
         }
         loadSettingBool(Settings::sound().mCameraListener, *cameraListenerCheckBox);
+        loadSettingBool(Settings::sound().mXboxAudioQuality, *xboxAudioQualityCheckBox);
         dopplerSpinBox->setValue(Settings::sound().mDopplerFactor);
     }
 
@@ -534,9 +546,14 @@ bool Launcher::SettingsPage::loadSettings()
         loadSettingBool(Settings::gui().mSingularContainerTradeWindow, *singularContainerTradeWindowCheckBox);
         loadSettingBool(Settings::gui().mControllerHighlightSelections, *controllerMenuHighlightCheckBox);
         loadSettingBool(Settings::gui().mXboxStyledDialog, *xboxStyledDialogCheckBox);
+        loadSettingBool(Settings::gui().mXboxFontColors, *xboxFontColorsCheckBox);
+        loadSettingBool(Settings::gui().mXboxHudMargins, *xboxHudMarginsCheckBox);
         loadSettingBool(Settings::gui().mXboxAlchemyUi, *xboxAlchemyUiCheckBox);
         loadSettingBool(Settings::gui().mXboxStyledMinimap, *xboxStyledMinimapCheckBox);
-        loadSettingBool(Settings::gui().mXboxStyledFonts, *xboxStyledFontsCheckBox);
+        connect(xboxSplashScreensCheckBox, &QCheckBox::toggled, this, &SettingsPage::slotXboxSplashScreensToggled);
+        loadSettingBool(Settings::gui().mXboxSplashScreens, *xboxSplashScreensCheckBox);
+        loadSettingBool(Settings::gui().mLongerLoadingScreens, *longerLoadingScreensCheckBox);
+        slotXboxSplashScreensToggled(xboxSplashScreensCheckBox->isChecked());
         loadSettingBool(Settings::gui().mXboxTabOrder, *xboxTabOrderCheckBox);
         loadSettingBool(Settings::map().mAllowZooming, *useZoomOnMapCheckBox);
         loadSettingBool(Settings::game().mGraphicHerbalism, *graphicHerbalismCheckBox);
@@ -552,8 +569,12 @@ bool Launcher::SettingsPage::loadSettings()
             ? settingsScaling
             : (Settings::gui().mSettingsWindowIgnoreScaling ? 1.0 : interfaceScaling);
         setScalingValues(interfaceScaling, effectiveDialogueScaling, effectiveSettingsScaling);
+        setCustomScalingControlsEnabled(!recommendedScalingDefaultsCheckBox->isChecked());
         fontSizeSpinBox->setValue(Settings::gui().mFontSize);
         journalFontSizeSpinBox->setValue(Settings::gui().mJournalFontSize);
+        populateFontSelectors();
+        setComboBoxValue(*defaultFontComboBox, Settings::gui().mDefaultFont.get());
+        setComboBoxValue(*dialogueBookFontComboBox, Settings::gui().mDialogueAndBookFont.get());
         loadSettingFloat(Settings::input().mGamepadCursorSpeed, *gamepadCursorSpeedSpinBox);
         loadSettingBool(Settings::input().mEnableSoftwareMouse, *enableSoftwareMouseCheckBox);
         controllerIconStyleComboBox->setCurrentIndex(
@@ -636,17 +657,23 @@ void Launcher::SettingsPage::setScalingValues(double interfaceScaling, double di
     mLastInterfaceScaling = interfaceScaling;
 }
 
+void Launcher::SettingsPage::setCustomScalingControlsEnabled(bool enabled)
+{
+    scalingLabel->setEnabled(enabled);
+    scalingSpinBox->setEnabled(enabled);
+    dialogueScalingLabel->setEnabled(enabled);
+    dialogueScalingSpinBox->setEnabled(enabled);
+    settingsInterfaceScalingLabel->setEnabled(enabled);
+    settingsInterfaceScalingSpinBox->setEnabled(enabled);
+}
+
 bool Launcher::SettingsPage::applyRecommendedScalingDefaults(int width, int height)
 {
-    double interfaceScaling = 1.0;
-    double dialogueScaling = 1.0;
-    double settingsScaling = 1.0;
-    if (!tryGetRecommendedScaling(width, height, interfaceScaling, dialogueScaling, settingsScaling))
-    {
+    const auto scaling = Misc::calculateRecommendedGuiScaling(width, height);
+    if (!scaling)
         return false;
-    }
 
-    setScalingValues(interfaceScaling, dialogueScaling, settingsScaling);
+    setScalingValues(scaling->mInterfaceScaling, scaling->mDialogueScaling, scaling->mSettingsScaling);
     return true;
 }
 
@@ -749,6 +776,75 @@ void Launcher::SettingsPage::populateLoadedConfigs()
                 configItem->setData(0, fileType.itemDataRole, url);
             }
         }
+    }
+}
+
+QStringList Launcher::SettingsPage::collectOmwFontNames() const
+{
+    QSet<QString> seenFonts;
+    QStringList fontNames;
+
+    auto tryAddFont = [&](const QString& fontName) {
+        if (fontName.compare(QStringLiteral("DemonicLetters"), Qt::CaseInsensitive) == 0)
+            return;
+
+        const QString normalized = fontName.toLower();
+        if (seenFonts.contains(normalized))
+            return;
+
+        seenFonts.insert(normalized);
+        fontNames.append(fontName);
+    };
+
+    auto scanFontsDirectory = [&](const QString& directoryPath) {
+        if (directoryPath.isEmpty())
+            return;
+
+        const QDir dataDir(directoryPath);
+        const QDir fontsDir(dataDir.filePath(QStringLiteral("fonts")));
+        if (!fontsDir.exists())
+            return;
+
+        const QFileInfoList fontFiles = fontsDir.entryInfoList(QDir::Files | QDir::Readable, QDir::Name);
+        for (const QFileInfo& fontFile : fontFiles)
+        {
+            if (fontFile.suffix().compare(QStringLiteral("omwfont"), Qt::CaseInsensitive) == 0)
+                tryAddFont(fontFile.completeBaseName());
+        }
+    };
+
+    for (const Config::SettingValue& dataDir : mGameSettings.getDataDirs())
+        scanFontsDirectory(dataDir.value);
+    scanFontsDirectory(mGameSettings.getDataLocal());
+    scanFontsDirectory(mGameSettings.getResourcesVfs());
+
+    std::sort(fontNames.begin(), fontNames.end(),
+        [](const QString& lhs, const QString& rhs) { return lhs.compare(rhs, Qt::CaseInsensitive) < 0; });
+
+    return fontNames;
+}
+
+void Launcher::SettingsPage::populateFontSelectors()
+{
+    const QStringList detectedFonts = collectOmwFontNames();
+
+    defaultFontComboBox->clear();
+    dialogueBookFontComboBox->clear();
+
+    for (const QString& fontName : detectedFonts)
+    {
+        defaultFontComboBox->addItem(fontName, fontName);
+        dialogueBookFontComboBox->addItem(fontName, fontName);
+    }
+
+    for (const BuiltinFontOption& fallbackFont : defaultFontFallbacks)
+    {
+        const QString fontId = QString::fromLatin1(fallbackFont.id);
+        const QString fontLabel = QString::fromLatin1(fallbackFont.label);
+        if (defaultFontComboBox->findData(fontId) == -1)
+            defaultFontComboBox->addItem(fontLabel, fontId);
+        if (dialogueBookFontComboBox->findData(fontId) == -1)
+            dialogueBookFontComboBox->addItem(fontLabel, fontId);
     }
 }
 
@@ -887,6 +983,7 @@ void Launcher::SettingsPage::saveSettings()
 
         const bool cCameraListener = cameraListenerCheckBox->checkState() != Qt::Unchecked;
         Settings::sound().mCameraListener.set(cCameraListener);
+        saveSettingBool(*xboxAudioQualityCheckBox, Settings::sound().mXboxAudioQuality);
 
         Settings::sound().mDopplerFactor.set(dopplerSpinBox->value());
     }
@@ -908,9 +1005,14 @@ void Launcher::SettingsPage::saveSettings()
         saveSettingBool(*singularContainerTradeWindowCheckBox, Settings::gui().mSingularContainerTradeWindow);
         saveSettingBool(*controllerMenuHighlightCheckBox, Settings::gui().mControllerHighlightSelections);
         saveSettingBool(*xboxStyledDialogCheckBox, Settings::gui().mXboxStyledDialog);
+        saveSettingBool(*xboxFontColorsCheckBox, Settings::gui().mXboxFontColors);
+        saveSettingBool(*xboxHudMarginsCheckBox, Settings::gui().mXboxHudMargins);
         saveSettingBool(*xboxAlchemyUiCheckBox, Settings::gui().mXboxAlchemyUi);
         saveSettingBool(*xboxStyledMinimapCheckBox, Settings::gui().mXboxStyledMinimap);
-        saveSettingBool(*xboxStyledFontsCheckBox, Settings::gui().mXboxStyledFonts);
+        saveSettingBool(*xboxSplashScreensCheckBox, Settings::gui().mXboxSplashScreens);
+        saveSettingBool(*longerLoadingScreensCheckBox, Settings::gui().mLongerLoadingScreens);
+        Settings::gui().mDefaultFont.set(getComboBoxValue(*defaultFontComboBox));
+        Settings::gui().mDialogueAndBookFont.set(getComboBoxValue(*dialogueBookFontComboBox));
         saveSettingBool(*xboxTabOrderCheckBox, Settings::gui().mXboxTabOrder);
         saveSettingBool(*useZoomOnMapCheckBox, Settings::map().mAllowZooming);
         saveSettingBool(*graphicHerbalismCheckBox, Settings::game().mGraphicHerbalism);

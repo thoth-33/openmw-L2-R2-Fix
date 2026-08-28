@@ -23,6 +23,7 @@ namespace MWGui
             , remainingEnchantCharge(-1)
             , isPotion(false)
             , isIngredient(false)
+            , centerEffectsAsBlock(false)
             , wordWrap(true)
         {
         }
@@ -45,6 +46,7 @@ namespace MWGui
 
         bool isPotion; // potions do not show target in the tooltip
         bool isIngredient; // ingredients have no effect magnitude
+        bool centerEffectsAsBlock;
         bool wordWrap;
     };
 
@@ -57,6 +59,7 @@ namespace MWGui
         void update(float frameDuration);
 
         void setEnabled(bool enabled);
+        void setDragDrop(bool dragDrop);
 
         bool toggleFullHelp(); ///< show extra info in item tooltips (owner, script)
         bool getFullHelp() const;
@@ -130,6 +133,7 @@ namespace MWGui
         int mLastMouseY;
 
         bool mEnabled;
+        bool mDragDrop;
 
         bool mFullHelp;
 

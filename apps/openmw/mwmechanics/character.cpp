@@ -60,6 +60,8 @@
 namespace
 {
 
+    const ESM::RefId wolfRun = ESM::RefId::stringRefId("WolfRun");
+
     std::string_view getBestAttack(const ESM::Weapon* weapon)
     {
         int slash = weapon->mData.mSlash[0] + weapon->mData.mSlash[1];
@@ -471,15 +473,11 @@ namespace MWMechanics
         {
             if (!mCurrentWeapon.empty())
                 mAnimation->disable(mCurrentWeapon);
-            if (mUpperBodyState > UpperBodyState::WeaponEquipped)
+            if (mUpperBodyState != UpperBodyState::None)
             {
                 mUpperBodyState = UpperBodyState::WeaponEquipped;
                 if (mWeaponType > ESM::Weapon::None)
                     mAnimation->showWeapons(true);
-            }
-            else if (mUpperBodyState < UpperBodyState::WeaponEquipped)
-            {
-                mUpperBodyState = UpperBodyState::None;
             }
         }
 
@@ -902,12 +900,13 @@ namespace MWMechanics
     {
         std::string result;
         bool isSwimming = MWBase::Environment::get().getWorld()->isSwimming(mPtr);
+        const bool isSpell = mWeaponType == ESM::Weapon::Spell;
 
         if (isSwimming)
-            result = chooseRandomGroup("swimattack");
+            result = isSpell ? "swimattack1" : chooseRandomGroup("swimattack");
 
         if (!isSwimming || !mAnimation->hasAnimation(result))
-            result = chooseRandomGroup("attack");
+            result = isSpell ? "attack1" : chooseRandomGroup("attack");
 
         return result;
     }
@@ -1053,8 +1052,9 @@ namespace MWMechanics
                 MWBase::SoundManager* sndMgr = MWBase::Environment::get().getSoundManager();
                 if (soundgen == "left" || soundgen == "right")
                 {
-                    sndMgr->playSound3D(
-                        mPtr, sound, volume, pitch, MWSound::Type::Foot, MWSound::PlayMode::NoPlayerLocal);
+                    if (!sndMgr->getSoundPlaying(mPtr, wolfRun))
+                        sndMgr->playSound3D(
+                            mPtr, sound, volume, pitch, MWSound::Type::Foot, MWSound::PlayMode::NoPlayerLocal);
                 }
                 else
                 {
@@ -1107,7 +1107,8 @@ namespace MWMechanics
             // and processing multiple hit keys for a single attack
             if (mReadyToHit)
             {
-                charClass.hit(mPtr, mAttackStrength, attackType, mAttackVictim, mAttackHitPos, mAttackSuccess);
+                charClass.hit(
+                    mPtr, mAttackStrength, mAttackWindUp, attackType, mAttackVictim, mAttackHitPos, mAttackSuccess);
                 mReadyToHit = false;
             }
         }
@@ -1139,14 +1140,14 @@ namespace MWMechanics
                 prepareHit();
 
                 if (groupname == "attack1" || groupname == "swimattack1")
-                    charClass.hit(
-                        mPtr, mAttackStrength, ESM::Weapon::AT_Chop, mAttackVictim, mAttackHitPos, mAttackSuccess);
+                    charClass.hit(mPtr, mAttackStrength, mAttackWindUp, ESM::Weapon::AT_Chop, mAttackVictim,
+                        mAttackHitPos, mAttackSuccess);
                 else if (groupname == "attack2" || groupname == "swimattack2")
-                    charClass.hit(
-                        mPtr, mAttackStrength, ESM::Weapon::AT_Slash, mAttackVictim, mAttackHitPos, mAttackSuccess);
+                    charClass.hit(mPtr, mAttackStrength, mAttackWindUp, ESM::Weapon::AT_Slash, mAttackVictim,
+                        mAttackHitPos, mAttackSuccess);
                 else if (groupname == "attack3" || groupname == "swimattack3")
-                    charClass.hit(
-                        mPtr, mAttackStrength, ESM::Weapon::AT_Thrust, mAttackVictim, mAttackHitPos, mAttackSuccess);
+                    charClass.hit(mPtr, mAttackStrength, mAttackWindUp, ESM::Weapon::AT_Thrust, mAttackVictim,
+                        mAttackHitPos, mAttackSuccess);
             }
         }
         else if (action == "shoot attach")
@@ -1156,7 +1157,7 @@ namespace MWMechanics
             // See notes for melee release above
             if (mReadyToHit)
             {
-                mAnimation->releaseArrow(mAttackStrength);
+                mAnimation->releaseArrow(mAttackStrength, mAttackWindUp);
                 mReadyToHit = false;
             }
         }
@@ -1253,6 +1254,7 @@ namespace MWMechanics
 
         auto& prng = MWBase::Environment::get().getWorld()->getPrng();
         mAttackStrength = calculateWindUp();
+        mAttackWindUp = mAttackStrength;
         if (mAttackStrength == -1.f)
             mAttackStrength = std::min(1.f, 0.1f + Misc::Rng::rollClosedProbability(prng));
         ESM::WeaponType::Class weapclass = getWeaponType(mWeaponType)->mWeaponClass;
@@ -1480,7 +1482,7 @@ namespace MWMechanics
                         }
                     }
 
-                    if (isWerewolf)
+                    if (isWerewolf && weaptype != ESM::Weapon::None)
                     {
                         const MWWorld::ESMStore& store = world->getStore();
                         const ESM::Sound* sound = store.get<ESM::Sound>().searchRandom("WolfEquip", prng);
@@ -1501,18 +1503,6 @@ namespace MWMechanics
                     mWeaponType = ESM::Weapon::None;
                 }
             }
-        }
-
-        if (isWerewolf)
-        {
-            const ESM::RefId wolfRun = ESM::RefId::stringRefId("WolfRun");
-            if (isRunning() && !world->isSwimming(mPtr) && mWeaponType == ESM::Weapon::None)
-            {
-                if (!sndMgr->getSoundPlaying(mPtr, wolfRun))
-                    sndMgr->playSound3D(mPtr, wolfRun, 1.0f, 1.0f, MWSound::Type::Sfx, MWSound::PlayMode::Loop);
-            }
-            else
-                sndMgr->stopSound3D(mPtr, wolfRun);
         }
 
         float complete = 0.f;
@@ -1612,32 +1602,22 @@ namespace MWMechanics
                                     = world->getStore().get<ESM::Static>().find(ESM::RefId::stringRefId("VFX_Hands"));
 
                                 const VFS::Path::Normalized castStaticModel
-                                    = Misc::ResourceHelpers::correctMeshPath(VFS::Path::Normalized(castStatic->mModel));
+                                    = Misc::ResourceHelpers::correctMeshPath(castStatic->mModel.getNormalized());
 
                                 if (mAnimation->getNode("Bip01 L Hand"))
-                                    mAnimation->addEffect(
-                                        castStaticModel.value(), "", false, "Bip01 L Hand", effect->mParticle);
+                                    mAnimation->addEffect(castStaticModel.value(), "", false, "Bip01 L Hand",
+                                        effect->mParticle.getOriginal());
 
                                 if (mAnimation->getNode("Bip01 R Hand"))
-                                    mAnimation->addEffect(
-                                        castStaticModel.value(), "", false, "Bip01 R Hand", effect->mParticle);
+                                    mAnimation->addEffect(castStaticModel.value(), "", false, "Bip01 R Hand",
+                                        effect->mParticle.getOriginal());
                             }
                             // first effect used for casting animation
                             const ESM::ENAMstruct& firstEffect = effects->front().mData;
 
                             std::string startKey;
                             std::string stopKey;
-                            if (isRandomAttackAnimation(mCurrentWeapon))
-                            {
-                                startKey = "start";
-                                stopKey = "stop";
-                                if (mCanCast)
-                                    world->castSpell(mPtr,
-                                        mCastingScriptedSpell); // No "release" text key to use, so cast immediately
-                                mCastingScriptedSpell = false;
-                                mCanCast = false;
-                            }
-                            else
+                            if (!isRandomAttackAnimation(mCurrentWeapon))
                             {
                                 switch (firstEffect.mRange)
                                 {
@@ -1654,7 +1634,28 @@ namespace MWMechanics
 
                                 startKey = mAttackType + " start";
                                 stopKey = mAttackType + " stop";
+
+                                if (!cls.isBipedal(mPtr))
+                                {
+                                    const float startTime
+                                        = mAnimation->getTextKeyTime(mCurrentWeapon + ": " + startKey);
+                                    const float stopTime = mAnimation->getTextKeyTime(mCurrentWeapon + ": " + stopKey);
+                                    if (startTime == -1.f || stopTime < startTime)
+                                        mCurrentWeapon = chooseRandomAttackAnimation();
+                                }
                             }
+
+                            if (isRandomAttackAnimation(mCurrentWeapon))
+                            {
+                                startKey = "start";
+                                stopKey = "stop";
+                                if (mCanCast)
+                                    world->castSpell(mPtr,
+                                        mCastingScriptedSpell); // No "release" text key to use, so cast immediately
+                                mCastingScriptedSpell = false;
+                                mCanCast = false;
+                            }
+
                             playBlendedAnimation(mCurrentWeapon, priorityWeapon, MWRender::BlendMask_All, false, 1,
                                 startKey, stopKey, 0.0f, 0);
                             mUpperBodyState = UpperBodyState::Casting;
@@ -1970,6 +1971,7 @@ namespace MWMechanics
         MWBase::SoundManager* sndMgr = MWBase::Environment::get().getSoundManager();
         const MWWorld::Class& cls = mPtr.getClass();
         osg::Vec3f movement(0.f, 0.f, 0.f);
+        bool isMoving = false;
         float speed = 0.f;
 
         updateMagicEffects();
@@ -2011,8 +2013,7 @@ namespace MWMechanics
 
             // Force Jump Logic
 
-            bool isMoving
-                = (std::abs(movementSettings.mPosition[0]) > .5 || std::abs(movementSettings.mPosition[1]) > .5);
+            isMoving = (std::abs(movementSettings.mPosition[0]) > .5 || std::abs(movementSettings.mPosition[1]) > .5);
             if (!inwater && !flying)
             {
                 // Force Jump
@@ -2508,6 +2509,36 @@ namespace MWMechanics
         mSkipAnim = false;
 
         mAnimation->enableHeadAnimation(cls.isActor() && !cls.getCreatureStats(mPtr).isDead());
+
+        // Werewolf running sound logic
+        if (isPlayer)
+        {
+            bool playWolfRun = false;
+            if (movement != osg::Vec3f() && isMoving && mHitState == CharState_None)
+            {
+                if (mWeaponType == ESM::Weapon::None || mUpperBodyState == UpperBodyState::Unequipping)
+                {
+                    const NpcStats& stats = cls.getNpcStats(mPtr);
+                    if (stats.isWerewolf() && !stats.isDead())
+                    {
+                        const bool sneaking = stats.getStance(MWMechanics::CreatureStats::Stance_Sneak);
+                        const bool running = stats.getStance(MWMechanics::CreatureStats::Stance_Run);
+                        playWolfRun = running && !sneaking && !world->isSwimming(mPtr);
+                    }
+                }
+            }
+
+            if (playWolfRun)
+            {
+                if (!sndMgr->getSoundPlaying(mPtr, wolfRun))
+                    sndMgr->playSound3D(mPtr, wolfRun, 1.0f, 1.0f, MWSound::Type::Foot, MWSound::PlayMode::Loop);
+            }
+            else
+            {
+                if (sndMgr->getSoundPlaying(mPtr, wolfRun))
+                    sndMgr->stopSound3D(mPtr, wolfRun);
+            }
+        }
     }
 
     void CharacterController::persistAnimationState() const
@@ -2858,10 +2889,12 @@ namespace MWMechanics
     {
         if (!mAnimation)
             return;
+
+        float alpha = 1.f;
+
         // We should take actor's invisibility in account
         if (mPtr.getClass().isActor())
         {
-            float alpha = 1.f;
             if (mPtr.getClass()
                     .getCreatureStats(mPtr)
                     .getMagicEffects()
@@ -2882,12 +2915,10 @@ namespace MWMechanics
             {
                 alpha *= std::clamp(1.f - chameleon / 100.f, 0.25f, 0.75f);
             }
-
-            visibility = std::min(visibility, alpha);
         }
 
         // TODO: implement a dithering shader rather than just change object transparency.
-        mAnimation->setAlpha(visibility);
+        mAnimation->setAlpha(visibility, alpha);
     }
 
     std::string_view CharacterController::getMovementBasedAttackType() const

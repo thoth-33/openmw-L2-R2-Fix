@@ -77,6 +77,8 @@ namespace MWLua
         selfAPI["controls"] = sol::readonly_property([](SelfObject& self) { return &self.mControls; });
         selfAPI["isActive"] = [](SelfObject& self) -> bool { return self.mIsActive; };
         selfAPI["enableAI"] = [](SelfObject& self, bool v) { self.mControls.mDisableAI = !v; };
+        selfAPI["saveState"]
+            = sol::readonly_property([](const SelfObject& self) { return self.ptr().getRefData().hasChanged(); });
         selfAPI["ATTACK_TYPE"]
             = LuaUtil::makeStrictReadOnly(LuaUtil::tableFromPairs<std::string_view, MWMechanics::AttackType>(lua,
                 { { "NoAttack", MWMechanics::AttackType::NoAttack }, { "Any", MWMechanics::AttackType::Any },
@@ -167,7 +169,11 @@ namespace MWLua
             MWMechanics::AiSequence& ai = ptr.getClass().getCreatureStats(ptr).getAiSequence();
 
             ai.erasePackagesIf([&](auto& entry) {
-                bool keep = LuaUtil::call(callback, entry).template get<bool>();
+                auto result = LuaUtil::call(callback, entry);
+                if (result.get_type() == sol::type::nil || result.return_count() == 0)
+                    return false;
+
+                bool keep = result.template get<bool>();
                 return !keep;
             });
         };

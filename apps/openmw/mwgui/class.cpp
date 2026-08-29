@@ -337,8 +337,7 @@ namespace MWGui
         std::vector<std::pair<ESM::RefId, std::string>> items; // class id, class name
         for (const ESM::Class& classInfo : store.get<ESM::Class>())
         {
-            bool playable = (classInfo.mData.mIsPlayable != 0);
-            if (!playable) // Only display playable classes
+            if (!classInfo.mData.mIsPlayable) // Only display playable classes
                 continue;
 
             if (store.get<ESM::Class>().isDynamic(classInfo.mId))
@@ -390,8 +389,8 @@ namespace MWGui
         ToolTips::createSpecializationToolTip(mSpecializationName, specName, specialization);
         mSpecializationName->setUserString("CollapsedValue", std::string(specName));
 
-        mFavoriteAttribute[0]->setAttributeId(ESM::Attribute::indexToRefId(currentClass->mData.mAttribute[0]));
-        mFavoriteAttribute[1]->setAttributeId(ESM::Attribute::indexToRefId(currentClass->mData.mAttribute[1]));
+        mFavoriteAttribute[0]->setAttributeId(currentClass->mData.mAttribute[0]);
+        mFavoriteAttribute[1]->setAttributeId(currentClass->mData.mAttribute[1]);
         ToolTips::createAttributeToolTip(mFavoriteAttribute[0], mFavoriteAttribute[0]->getAttributeId());
         ToolTips::createAttributeToolTip(mFavoriteAttribute[1], mFavoriteAttribute[1]->getAttributeId());
         mFavoriteAttribute[0]->setUserString("ToolTipDynamic", "Stats");
@@ -399,8 +398,8 @@ namespace MWGui
 
         for (size_t i = 0; i < currentClass->mData.mSkills.size(); ++i)
         {
-            ESM::RefId minor = ESM::Skill::indexToRefId(currentClass->mData.mSkills[i][0]);
-            ESM::RefId major = ESM::Skill::indexToRefId(currentClass->mData.mSkills[i][1]);
+            const ESM::RefId& minor = currentClass->mData.mSkills[i][0];
+            const ESM::RefId& major = currentClass->mData.mSkills[i][1];
             mMinorSkill[i]->setSkillId(minor);
             mMajorSkill[i]->setSkillId(major);
             ToolTips::createSkillToolTip(mMinorSkill[i], minor);
@@ -803,7 +802,7 @@ namespace MWGui
                 {
                     mMajorSkill[i]->setUserString("CollapsedLabel", skill->mName);
                     const auto* attribute = MWBase::Environment::get().getESMStore()->get<ESM::Attribute>().search(
-                        ESM::Attribute::indexToRefId(skill->mData.mAttribute));
+                        skill->mData.mAttribute);
                     if (attribute)
                         governingAttribute
                             = "#{sGoverningAttribute}: " + MyGUI::TextIterator::toTagsString(attribute->mName).asUTF8();
@@ -819,7 +818,7 @@ namespace MWGui
                 {
                     mMinorSkill[i]->setUserString("CollapsedLabel", skill->mName);
                     const auto* attribute = MWBase::Environment::get().getESMStore()->get<ESM::Attribute>().search(
-                        ESM::Attribute::indexToRefId(skill->mData.mAttribute));
+                        skill->mData.mAttribute);
                     if (attribute)
                         governingAttribute
                             = "#{sGoverningAttribute}: " + MyGUI::TextIterator::toTagsString(attribute->mName).asUTF8();

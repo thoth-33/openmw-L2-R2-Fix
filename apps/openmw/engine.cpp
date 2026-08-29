@@ -7,6 +7,7 @@
 
 #include <osgDB/ReaderWriter>
 #include <osgDB/Registry>
+#include <osgViewer/Renderer>
 #include <osgViewer/ViewerEventHandlers>
 
 #include <SDL.h>
@@ -197,6 +198,11 @@ bool OMW::Engine::frame(unsigned frameNumber, float frametime)
 
     try
     {
+        // Stop the background GC started at the previous frame's end.
+        // Input handling can run Lua (the menu key does), so the state
+        // must not be collected from this point on.
+        mLuaWorker->finishGc();
+
         // update input
         {
             ScopedProfile<UserStatsType::Input> profile(frameStart, frameNumber, *timer, *stats);
@@ -354,6 +360,10 @@ bool OMW::Engine::frame(unsigned frameNumber, float frametime)
     mViewer->renderingTraversals();
 
     mLuaWorker->finishUpdate(frameStart, frameNumber, *stats);
+
+    // The Lua state is unused until the next frame starts: the worker collects
+    // garbage through the frame tail and the framerate-limiter sleep.
+    mLuaWorker->gc();
 
     return true;
 }
@@ -957,6 +967,8 @@ void OMW::Engine::go()
 
     // Setup viewer
     mViewer = new osgViewer::Viewer;
+    mViewer->getCamera()->getOrCreateStateSet()->removeAttribute(osg::StateAttribute::MATERIAL);
+    SceneUtil::disableFFPStateForRenderer(static_cast<osgViewer::Renderer*>(mViewer->getCamera()->getRenderer()));
     mViewer->setReleaseContextAtEndOfFrameHint(false);
 
     // Do not try to outsmart the OS thread scheduler (see bug #4785).

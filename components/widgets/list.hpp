@@ -37,14 +37,18 @@ namespace Gui
 
         void sort();
         void addItem(std::string_view name, int verticalPadding = 0);
+        void addItem(std::string_view name, std::string_view id, int verticalPadding = 0);
         void addSeparator(); ///< add a seperator between the current and the next item.
         void removeItem(const std::string& name);
         size_t getItemCount();
         const std::string& getItemNameAt(size_t at); ///< \attention if there are separators, this method will return ""
                                                      ///< at the place where the separator is
+        const std::string& getItemIdAt(size_t at);
         void clear();
 
         MyGUI::Button* getItemWidget(std::string_view name);
+        MyGUI::Button* getItemWidgetAt(size_t at);
+        MyGUI::Button* getItemWidgetById(std::string_view id);
         ///< get widget for an item name, useful to set up tooltip
 
         void scrollToTop();
@@ -72,10 +76,19 @@ namespace Gui
         struct ListItemData
         {
             std::string mName;
+            std::string mId;
             int mVPadding;
 
             ListItemData(std::string_view name, int verticalPadding)
                 : mName(name)
+                , mId(name)
+                , mVPadding(verticalPadding)
+            {
+            }
+
+            ListItemData(std::string_view name, std::string_view id, int verticalPadding)
+                : mName(name)
+                , mId(id)
                 , mVPadding(verticalPadding)
             {
             }

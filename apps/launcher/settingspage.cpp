@@ -484,18 +484,6 @@ bool Launcher::SettingsPage::loadSettings()
         }
 
         connect(shadowDistanceCheckBox, &QCheckBox::toggled, this, &SettingsPage::slotShadowDistLimitToggled);
-
-        int lightingMethod = 0;
-        switch (Settings::shaders().mLightingMethod)
-        {
-            case SceneUtil::LightingMethod::PerObjectUniform:
-                lightingMethod = 0;
-                break;
-            case SceneUtil::LightingMethod::SingleUBO:
-                lightingMethod = 1;
-                break;
-        }
-        lightingMethodComboBox->setCurrentIndex(lightingMethod);
     }
 
     // Audio
@@ -561,6 +549,7 @@ bool Launcher::SettingsPage::loadSettings()
             const QSignalBlocker blocker(recommendedScalingDefaultsCheckBox);
             loadSettingBool(Settings::gui().mUseRecommendedScalingDefaults, *recommendedScalingDefaultsCheckBox);
         }
+        loadSettingBool(Settings::gui().mEnableDynamicActorsSupport, *dynamicActorsSupportCheckBox);
         const double interfaceScaling = Settings::gui().mScalingFactor;
         const double dialogueScaling = Settings::gui().mDialogueInterfaceScaling;
         const double settingsScaling = Settings::gui().mSettingsInterfaceScaling;
@@ -916,12 +905,6 @@ void Launcher::SettingsPage::saveSettings()
         saveSettingBool(*skyBlendingCheckBox, Settings::fog().mSkyBlending);
         Settings::fog().mSkyBlendingStart.set(skyBlendingStartComboBox->value());
 
-        static constexpr std::array<SceneUtil::LightingMethod, 2> lightingMethodMap = {
-            SceneUtil::LightingMethod::PerObjectUniform,
-            SceneUtil::LightingMethod::SingleUBO,
-        };
-        Settings::shaders().mLightingMethod.set(lightingMethodMap[lightingMethodComboBox->currentIndex()]);
-
         const int cShadowDist
             = shadowDistanceCheckBox->checkState() != Qt::Unchecked ? shadowDistanceSpinBox->value() : 0;
         Settings::shadows().mMaximumShadowMapDistance.set(cShadowDist);
@@ -1017,6 +1000,7 @@ void Launcher::SettingsPage::saveSettings()
         saveSettingBool(*useZoomOnMapCheckBox, Settings::map().mAllowZooming);
         saveSettingBool(*graphicHerbalismCheckBox, Settings::game().mGraphicHerbalism);
         saveSettingBool(*recommendedScalingDefaultsCheckBox, Settings::gui().mUseRecommendedScalingDefaults);
+        saveSettingBool(*dynamicActorsSupportCheckBox, Settings::gui().mEnableDynamicActorsSupport);
         Settings::gui().mScalingFactor.set(scalingSpinBox->value());
         Settings::gui().mDialogueInterfaceScaling.set(dialogueScalingSpinBox->value());
         Settings::gui().mSettingsInterfaceScaling.set(settingsInterfaceScalingSpinBox->value());

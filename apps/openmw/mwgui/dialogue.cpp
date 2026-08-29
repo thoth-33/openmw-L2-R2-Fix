@@ -440,7 +440,8 @@ namespace MWGui
 
     void DialogueWindow::onOpen()
     {
-        resetFixedWindowGeometry();
+        if (!Settings::gui().mEnableDynamicActorsSupport)
+            resetFixedWindowGeometry();
         mCurrentWindowSize = mMainWidget->getSize();
         updateLayoutSizes();
         redrawTopicsList();

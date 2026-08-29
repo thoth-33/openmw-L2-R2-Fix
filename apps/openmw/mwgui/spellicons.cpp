@@ -122,7 +122,7 @@ namespace MWGui
                 const ESM::RefId arg = source.getSkillOrAttribute();
 
                 if (mWidgetMap.find(effectId) == mWidgetMap.end())
-                    mWidgetMap[effectId] = createIcon(*parent, effect.mName, effect.mIcon, size);
+                    mWidgetMap[effectId] = createIcon(*parent, effect.mName, effect.mIcon.getOriginal(), size);
 
                 MyGUI::ImageBox& widget = *mWidgetMap[effectId];
                 if (activeEffects.emplace(effectId).second)
@@ -131,7 +131,7 @@ namespace MWGui
                     widget.setVisible(true);
                     widget.setNeedMouseFocus(true);
                     widget.setUserString("ToolTipType", "ActiveEffect");
-                    widget.setUserString("ActiveEffectIcon", effect.mIcon);
+                    widget.setUserString("ActiveEffectIcon", effect.mIcon.getOriginal());
                     widget.setUserString("ActiveEffectName", effect.mName);
                     if (source.mDuration >= fadeTime && fadeTime > 0.f)
                         widget.setAlpha(std::min(source.mTimeLeft / fadeTime, 1.f));

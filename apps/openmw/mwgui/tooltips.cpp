@@ -3,9 +3,11 @@
 #include "mapwindow.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <format>
 #include <iomanip>
+#include <optional>
 #include <sstream>
 
 #include <MyGUI_Button.h>
@@ -86,6 +88,446 @@ namespace MWGui
             int mRating = 0;
             const char* mType = nullptr;
         };
+
+        struct AttributeProgressLine
+        {
+            std::string mLabel;
+            int mRange = 1;
+            int mPosition = 0;
+        };
+
+        int getWidgetInt(const MyGUI::Widget* widget, const std::string& key)
+        {
+            if (!widget || !widget->isUserString(key))
+                return 0;
+            return MyGUI::utility::parseInt(widget->getUserString(key));
+        }
+
+        std::string getStatsTooltipString(MyGUI::Widget* widget, std::string_view key)
+        {
+            if (!widget || !widget->isUserString(std::string(key)))
+                return {};
+            return MyGUI::LanguageManager::getInstance().replaceTags(
+                std::string(widget->getUserString(std::string(key))));
+        }
+
+        std::vector<AttributeProgressLine> getStructuredStatsTooltipBars(MyGUI::Widget* widget)
+        {
+            std::vector<AttributeProgressLine> bars;
+            if (!widget)
+                return bars;
+
+            const int count = std::max(0, std::min(8, getWidgetInt(widget, "StatsTooltipProgressBarCount")));
+            bars.reserve(count);
+            for (int i = 1; i <= count; ++i)
+            {
+                const std::string suffix = std::to_string(i);
+                AttributeProgressLine bar;
+                bar.mLabel = getStatsTooltipString(widget, "StatsTooltipProgressBarLabel" + suffix);
+                bar.mRange = std::max(1, getWidgetInt(widget, "StatsTooltipProgressBarMax" + suffix));
+                bar.mPosition
+                    = std::clamp(getWidgetInt(widget, "StatsTooltipProgressBarValue" + suffix), 0, bar.mRange);
+                bars.push_back(std::move(bar));
+            }
+            return bars;
+        }
+
+        std::string compactWhitespace(std::string_view text)
+        {
+            std::string out;
+            out.reserve(text.size());
+            for (const char c : text)
+            {
+                if (!std::isspace(static_cast<unsigned char>(c)))
+                    out.push_back(c);
+            }
+            return out;
+        }
+
+        std::string stripMyGuiTags(std::string_view text)
+        {
+            std::string out;
+            out.reserve(text.size());
+            for (size_t i = 0; i < text.size(); ++i)
+            {
+                if (text[i] == '#' && i + 1 < text.size() && text[i + 1] == '{')
+                {
+                    const size_t close = text.find('}', i + 2);
+                    if (close != std::string::npos)
+                    {
+                        i = close;
+                        continue;
+                    }
+                }
+                if (text[i] == '#' && i + 1 < text.size() && std::isalnum(static_cast<unsigned char>(text[i + 1])) != 0)
+                {
+                    size_t j = i + 1;
+                    while (j < text.size())
+                    {
+                        const unsigned char ch = static_cast<unsigned char>(text[j]);
+                        if (std::isalnum(ch) == 0 && ch != '_')
+                            break;
+                        ++j;
+                    }
+                    if (j > i + 1 && j - (i + 1) <= 32)
+                    {
+                        i = j - 1;
+                        continue;
+                    }
+                }
+                out.push_back(text[i]);
+            }
+            return out;
+        }
+
+        std::string normalizeVisibleLine(std::string_view text)
+        {
+            std::string out = stripMyGuiTags(text);
+            Misc::StringUtils::trim(out);
+            return out;
+        }
+
+        bool hasSingleVisibleLine(std::string_view text)
+        {
+            bool seenLine = false;
+            size_t start = 0;
+            while (start <= text.size())
+            {
+                size_t end = text.find_first_of("\r\n", start);
+                if (end == std::string_view::npos)
+                    end = text.size();
+
+                std::string line(text.substr(start, end - start));
+                Misc::StringUtils::trim(line);
+                if (!line.empty())
+                {
+                    if (seenLine)
+                        return false;
+                    seenLine = true;
+                }
+
+                if (end == text.size())
+                    break;
+                start = end + 1;
+            }
+            return seenLine;
+        }
+
+        bool lineMatchesHeaderCandidate(std::string_view line, std::string_view headerCandidate)
+        {
+            const std::string normalizedLine = normalizeVisibleLine(line);
+            const std::string normalizedHeader = normalizeVisibleLine(headerCandidate);
+            if (normalizedLine.empty() || normalizedHeader.empty())
+                return false;
+            if (Misc::StringUtils::ciEqual(normalizedLine, normalizedHeader))
+                return true;
+            if (normalizedLine.size() <= normalizedHeader.size())
+                return false;
+
+            if (!Misc::StringUtils::ciEqual(normalizedLine.substr(0, normalizedHeader.size()), normalizedHeader))
+                return false;
+
+            const unsigned char next = static_cast<unsigned char>(normalizedLine[normalizedHeader.size()]);
+            // A normal description often starts with its subject (for example,
+            // "Aquatics is ..." or "Cooking skill ..."). Whitespace must not
+            // turn that sentence into a duplicate-header match.
+            return std::isdigit(next) != 0 || next == ':' || next == '|' || next == '/' || next == '(' || next == ')'
+                || next == '[' || next == ']';
+        }
+
+        MyGUI::Colour parseTooltipIconColour(
+            std::string_view value, const MyGUI::Colour& fallback = MyGUI::Colour::White)
+        {
+            std::string text(value);
+            Misc::StringUtils::trim(text);
+            if (text.empty())
+                return fallback;
+            if (!text.empty() && text.front() == '#')
+                text.erase(text.begin());
+            if (text.size() < 6)
+                return fallback;
+
+            const auto parseChannel = [&](size_t offset) -> std::optional<float> {
+                const std::string channel = text.substr(offset, 2);
+                try
+                {
+                    return static_cast<float>(std::stoi(channel, nullptr, 16)) / 255.f;
+                }
+                catch (const std::exception&)
+                {
+                    return std::nullopt;
+                }
+            };
+
+            const std::optional<float> r = parseChannel(0);
+            const std::optional<float> g = parseChannel(2);
+            const std::optional<float> b = parseChannel(4);
+            if (!r.has_value() || !g.has_value() || !b.has_value())
+                return fallback;
+            return MyGUI::Colour(*r, *g, *b);
+        }
+
+        std::string removeLeadingDuplicateTooltipHeaders(
+            const std::string& text, std::initializer_list<std::string_view> headerCandidates)
+        {
+            if (text.empty())
+                return {};
+
+            std::vector<std::string> lines;
+            lines.reserve(16);
+
+            size_t start = 0;
+            while (start < text.size())
+            {
+                size_t end = text.find('\n', start);
+                if (end == std::string::npos)
+                    end = text.size();
+
+                std::string line = text.substr(start, end - start);
+                Misc::StringUtils::trim(line);
+                lines.push_back(std::move(line));
+
+                if (end == text.size())
+                    break;
+                start = end + 1;
+            }
+
+            while (!lines.empty() && lines.front().empty())
+                lines.erase(lines.begin());
+            while (!lines.empty() && lines.back().empty())
+                lines.pop_back();
+
+            if (lines.empty())
+                return {};
+
+            std::vector<std::string> normalizedCandidates;
+            normalizedCandidates.reserve(headerCandidates.size());
+            for (const std::string_view candidate : headerCandidates)
+            {
+                std::string normalizedCandidate = normalizeVisibleLine(candidate);
+                if (!normalizedCandidate.empty())
+                    normalizedCandidates.push_back(std::move(normalizedCandidate));
+            }
+
+            while (!lines.empty())
+            {
+                while (!lines.empty() && lines.front().empty())
+                    lines.erase(lines.begin());
+                if (lines.empty() || normalizedCandidates.empty())
+                    break;
+
+                const std::string normalizedLine = normalizeVisibleLine(lines.front());
+                bool matched = false;
+                for (const std::string& normalizedCandidate : normalizedCandidates)
+                {
+                    if (lineMatchesHeaderCandidate(normalizedLine, normalizedCandidate))
+                    {
+                        matched = true;
+                        break;
+                    }
+                }
+                if (!matched)
+                    break;
+                lines.erase(lines.begin());
+            }
+
+            while (!lines.empty() && lines.front().empty())
+                lines.erase(lines.begin());
+            while (!lines.empty() && lines.back().empty())
+                lines.pop_back();
+
+            if (lines.empty())
+                return {};
+
+            std::ostringstream joined;
+            for (size_t i = 0; i < lines.size(); ++i)
+            {
+                if (i > 0)
+                    joined << '\n';
+                joined << lines[i];
+            }
+            return joined.str();
+        }
+
+        std::string sanitizeAttributeDescription(const std::string& description, std::string_view attributeName,
+            const std::vector<AttributeProgressLine>& bars)
+        {
+            std::string normalized = removeLeadingDuplicateTooltipHeaders(description, { attributeName });
+            std::vector<std::string> rawLines;
+            rawLines.reserve(32);
+
+            size_t start = 0;
+            while (start < normalized.size())
+            {
+                size_t end = normalized.find('\n', start);
+                if (end == std::string::npos)
+                    end = normalized.size();
+
+                std::string line = normalized.substr(start, end - start);
+                Misc::StringUtils::trim(line);
+                rawLines.push_back(std::move(line));
+
+                if (end == normalized.size())
+                    break;
+                start = end + 1;
+            }
+
+            while (!rawLines.empty() && rawLines.front().empty())
+                rawLines.erase(rawLines.begin());
+            while (!rawLines.empty() && rawLines.back().empty())
+                rawLines.pop_back();
+
+            if (rawLines.empty())
+                return {};
+
+            const std::string normalizedAttributeName = normalizeVisibleLine(attributeName);
+
+            std::vector<std::string> out;
+            out.reserve(rawLines.size());
+            bool pendingParagraphBreak = false;
+            for (const std::string& line : rawLines)
+            {
+                if (line.empty())
+                {
+                    if (!out.empty())
+                        pendingParagraphBreak = true;
+                    continue;
+                }
+
+                bool suppressLine = false;
+                if (!bars.empty())
+                {
+                    const std::string normalizedLine = normalizeVisibleLine(line);
+                    for (const auto& bar : bars)
+                    {
+                        if (!bar.mLabel.empty()
+                            && Misc::StringUtils::ciEqual(normalizedLine, normalizeVisibleLine(bar.mLabel)))
+                        {
+                            suppressLine = true;
+                            break;
+                        }
+                        if (compactWhitespace(normalizedLine)
+                            == MyGUI::utility::toString(bar.mPosition, "/", bar.mRange))
+                        {
+                            suppressLine = true;
+                            break;
+                        }
+                    }
+                }
+
+                if (suppressLine)
+                    continue;
+                if (!out.empty() && !out.back().empty()
+                    && Misc::StringUtils::ciEqual(normalizeVisibleLine(out.back()), normalizeVisibleLine(line)))
+                    continue;
+                if (pendingParagraphBreak && !out.empty() && !out.back().empty())
+                    out.push_back({});
+                out.push_back(line);
+                pendingParagraphBreak = false;
+            }
+
+            if (!normalizedAttributeName.empty())
+            {
+                while (true)
+                {
+                    while (!out.empty() && out.front().empty())
+                        out.erase(out.begin());
+                    if (out.empty())
+                        break;
+                    if (!Misc::StringUtils::ciEqual(normalizeVisibleLine(out.front()), normalizedAttributeName))
+                        break;
+                    out.erase(out.begin());
+                }
+            }
+
+            if (out.empty())
+                return {};
+
+            std::ostringstream joined;
+            for (size_t i = 0; i < out.size(); ++i)
+            {
+                if (i > 0)
+                    joined << '\n';
+                joined << out[i];
+            }
+            return joined.str();
+        }
+
+        std::string sanitizeStatsDescription(const std::string& description,
+            std::initializer_list<std::string_view> headerCandidates, const std::vector<AttributeProgressLine>& bars)
+        {
+            std::string normalized = removeLeadingDuplicateTooltipHeaders(description, headerCandidates);
+            if (bars.empty() || normalized.empty())
+                return normalized;
+
+            std::vector<std::string> lines;
+            lines.reserve(32);
+            size_t start = 0;
+            while (start < normalized.size())
+            {
+                size_t end = normalized.find('\n', start);
+                if (end == std::string::npos)
+                    end = normalized.size();
+
+                std::string line = normalized.substr(start, end - start);
+                Misc::StringUtils::trim(line);
+                lines.push_back(std::move(line));
+
+                if (end == normalized.size())
+                    break;
+                start = end + 1;
+            }
+
+            while (!lines.empty() && lines.front().empty())
+                lines.erase(lines.begin());
+            while (!lines.empty() && lines.back().empty())
+                lines.pop_back();
+
+            std::vector<std::string> out;
+            out.reserve(lines.size());
+            bool pendingParagraphBreak = false;
+            for (const std::string& line : lines)
+            {
+                if (line.empty())
+                {
+                    if (!out.empty())
+                        pendingParagraphBreak = true;
+                    continue;
+                }
+
+                const std::string normalizedLine = normalizeVisibleLine(line);
+                bool suppress = false;
+                for (const auto& bar : bars)
+                {
+                    if (!bar.mLabel.empty()
+                        && Misc::StringUtils::ciEqual(normalizedLine, normalizeVisibleLine(bar.mLabel)))
+                    {
+                        suppress = true;
+                        break;
+                    }
+                    if (compactWhitespace(normalizedLine) == MyGUI::utility::toString(bar.mPosition, "/", bar.mRange))
+                    {
+                        suppress = true;
+                        break;
+                    }
+                }
+                if (suppress)
+                    continue;
+                if (pendingParagraphBreak && !out.empty())
+                    out.push_back({});
+                out.push_back(line);
+                pendingParagraphBreak = false;
+            }
+
+            std::ostringstream joined;
+            for (size_t i = 0; i < out.size(); ++i)
+            {
+                if (i > 0)
+                    joined << '\n';
+                joined << out[i];
+            }
+            return joined.str();
+        }
 
         bool isTooltipDisabled(MyGUI::Widget* widget)
         {
@@ -504,7 +946,6 @@ namespace MWGui
                 return 0;
             }
         };
-
         constexpr int sCollapsedTooltipProgressBarWidth = 160;
 
         auto renderDialogueCollapsedBar = [&](DialogueWindow* dialogueWindow) -> bool {
@@ -617,10 +1058,68 @@ namespace MWGui
                 row.mLabelOnly = true;
                 rows.push_back(std::move(row));
             }
-            else if (layout == "AttributeToolTip" || layout == "SkillToolTip" || layout == "SkillNoProgressToolTip")
+            else if (layout == "AttributeToolTip" || layout == "SkillToolTip" || layout == "SkillNoProgressToolTip"
+                || layout == "CompactToolTip")
             {
-                addLabelValue(std::string(focus->getUserString("CollapsedLabel")),
-                    std::string(focus->getUserString("CollapsedValue")));
+                std::string label = std::string(focus->getUserString("CollapsedLabel"));
+                const std::string value = std::string(focus->getUserString("CollapsedValue"));
+
+                if (label.empty())
+                {
+                    if (layout == "AttributeToolTip")
+                        label = std::string(focus->getUserString("Caption_AttributeName"));
+                    else if (layout == "CompactToolTip")
+                        label = std::string(focus->getUserString("Caption_CompactName"));
+                    else if (layout == "SkillNoProgressToolTip")
+                        label = std::string(focus->getUserString("Caption_SkillNoProgressName"));
+                    else
+                        label = std::string(focus->getUserString("Caption_SkillName"));
+                }
+
+                if (layout == "SkillToolTip" || layout == "SkillNoProgressToolTip" || layout == "CompactToolTip")
+                {
+                    CollapsedRow row;
+                    row.mLabel = std::move(label);
+
+                    const int progressRange = toInt(focus, "Range_SkillProgress");
+                    const int progressPos = toInt(focus, "RangePosition_SkillProgress");
+                    const bool hasProgressData = focus->isUserString("Range_SkillProgress")
+                        && focus->isUserString("RangePosition_SkillProgress") && progressRange > 0;
+                    if (hasProgressData)
+                    {
+                        row.mProgress = true;
+                        row.mProgressRange = progressRange;
+                        row.mProgressValue = progressPos;
+                        row.mProgressText = std::string(focus->getUserString("Caption_SkillProgressText"));
+                    }
+                    else if (layout == "SkillToolTip")
+                    {
+                        const std::string showProgress = focus->isUserString("Visible_SkillProgressVBox")
+                            ? std::string(focus->getUserString("Visible_SkillProgressVBox"))
+                            : std::string();
+                        const std::string showMaxed = focus->isUserString("Visible_SkillMaxed")
+                            ? std::string(focus->getUserString("Visible_SkillMaxed"))
+                            : std::string();
+
+                        if (showProgress == "true")
+                        {
+                            row.mProgress = true;
+                            row.mProgressRange = std::max(1, progressRange);
+                            row.mProgressValue = progressPos;
+                            row.mProgressText = std::string(focus->getUserString("Caption_SkillProgressText"));
+                        }
+                        else if (showMaxed == "true")
+                            row.mValue = MyGUI::LanguageManager::getInstance().replaceTags("#{sSkillMaxReached}");
+                        else
+                            row.mValue = value;
+                    }
+                    else
+                        row.mValue = value;
+
+                    rows.push_back(std::move(row));
+                }
+                else
+                    addLabelValue(std::move(label), value);
             }
             else if (layout == "TextToolTipOneLine")
             {
@@ -695,13 +1194,17 @@ namespace MWGui
             else
                 return false;
 
+            bool hasVisibleText = false;
             for (CollapsedRow& row : rows)
             {
-                if (row.mLabel.empty())
-                    row.mLabel = layout;
                 row.mLabel = MyGUI::LanguageManager::getInstance().replaceTags(row.mLabel);
                 row.mValue = MyGUI::LanguageManager::getInstance().replaceTags(row.mValue);
+                if (!row.mLabel.empty() || !row.mValue.empty())
+                    hasVisibleText = true;
             }
+
+            if (!hasVisibleText)
+                return false;
 
             const int paddingX = 6;
             const int rowHeight = 18;
@@ -790,16 +1293,19 @@ namespace MWGui
                 return false;
 
             const std::string layout = std::string(focus->getUserString("ToolTipLayout"));
-            if (layout != "SkillToolTip" && layout != "SkillNoProgressToolTip" && layout != "AttributeToolTip"
-                && layout != "HealthToolTip" && layout != "LevelToolTip" && layout != "BirthSignToolTip")
+            if (layout != "SkillToolTip" && layout != "SkillNoProgressToolTip" && layout != "CompactToolTip"
+                && layout != "AttributeToolTip" && layout != "HealthToolTip" && layout != "LevelToolTip"
+                && layout != "BirthSignToolTip")
                 return false;
 
+            const bool skillLikeLayout
+                = layout == "SkillToolTip" || layout == "SkillNoProgressToolTip" || layout == "CompactToolTip";
             int padding = 8;
             int spacing = 8;
             int iconSize = 32;
             const int lineHeight = 18;
             const int barHeight = 20;
-            int width = tooltipWidth > 0 ? tooltipWidth : 300;
+            int width = tooltipWidth > 0 && !skillLikeLayout ? tooltipWidth : 300;
             int y = 0;
 
             mDynamicToolTipBox->setVisible(true);
@@ -816,14 +1322,75 @@ namespace MWGui
             std::string nameText;
             std::string attributeText;
             std::string descriptionText;
+            std::string postProgressDescription;
+            const std::string structuredTitle = getStatsTooltipString(focus, "StatsTooltipTitle");
+            const std::string structuredSubtitle = getStatsTooltipString(focus, "StatsTooltipSubtitle");
+            const std::string structuredDescription = getStatsTooltipString(focus, "StatsTooltipDescription");
+            const std::string structuredIconPath = getStatsTooltipString(focus, "StatsTooltipIcon");
+            const std::string structuredIconBackground = getStatsTooltipString(focus, "StatsTooltipIconBackground");
+            const std::string structuredIconColor = getStatsTooltipString(focus, "StatsTooltipIconColor");
+            const std::string structuredIconBackgroundColor
+                = getStatsTooltipString(focus, "StatsTooltipIconBackgroundColor");
+            const std::vector<AttributeProgressLine> structuredBars = getStructuredStatsTooltipBars(focus);
+            auto renderStructuredProgressBars = [&](const std::vector<AttributeProgressLine>& bars) {
+                for (const AttributeProgressLine& barLine : bars)
+                {
+                    if (!barLine.mLabel.empty())
+                    {
+                        MyGUI::TextBox* label = mDynamicToolTipBox->createWidget<MyGUI::TextBox>("NormalText",
+                            MyGUI::IntCoord(padding, y, std::max(0, width - padding * 2), lineHeight),
+                            MyGUI::Align::Center | MyGUI::Align::Top);
+                        label->setTextAlign(MyGUI::Align::Center | MyGUI::Align::VCenter);
+                        label->setCaption(barLine.mLabel);
+                        y += lineHeight + 4;
+                    }
+
+                    const int barWidth = std::min(220, std::max(0, width - padding * 2));
+                    const int barLeft = (width - barWidth) / 2;
+                    MyGUI::ProgressBar* bar = mDynamicToolTipBox->createWidget<MyGUI::ProgressBar>("MW_Progress_Red",
+                        MyGUI::IntCoord(barLeft, y, barWidth, barHeight), MyGUI::Align::Center | MyGUI::Align::Top);
+                    bar->setProgressRange(barLine.mRange);
+                    bar->setProgressPosition(barLine.mPosition);
+
+                    const int textHeight = 16;
+                    const int textTop = std::max(0, (barHeight - textHeight) / 2 - 1);
+                    MyGUI::TextBox* text = bar->createWidget<MyGUI::TextBox>(
+                        "ProgressText", MyGUI::IntCoord(0, textTop, barWidth, textHeight), MyGUI::Align::Stretch);
+                    text->setTextAlign(MyGUI::Align::Center | MyGUI::Align::VCenter);
+                    text->setCaption(MyGUI::utility::toString(barLine.mPosition, "/", barLine.mRange));
+                    y += barHeight + spacing;
+                }
+            };
             if (layout == "AttributeToolTip")
             {
                 y = padding;
-                iconPath = focus->isUserString("ImageTexture_AttributeImage")
-                    ? std::string(focus->getUserString("ImageTexture_AttributeImage"))
-                    : std::string();
-                nameText = getText("Caption_AttributeName");
-                descriptionText = getText("Caption_AttributeDescription");
+                iconPath = !structuredIconPath.empty()
+                    ? structuredIconPath
+                    : (focus->isUserString("ImageTexture_AttributeImage")
+                            ? std::string(focus->getUserString("ImageTexture_AttributeImage"))
+                            : std::string());
+                nameText = !structuredTitle.empty() ? structuredTitle : getText("Caption_AttributeName");
+                descriptionText
+                    = !structuredDescription.empty() ? structuredDescription : getText("Caption_AttributeDescription");
+                std::vector<AttributeProgressLine> translatedProgressBars = structuredBars;
+                if (translatedProgressBars.empty())
+                {
+                    const int translatedProgressCount
+                        = std::max(0, toInt(focus, "Range_TranslatedAttributeProgressCount"));
+                    translatedProgressBars.reserve(translatedProgressCount);
+                    for (int i = 1; i <= translatedProgressCount; ++i)
+                    {
+                        const std::string suffix = std::to_string(i);
+                        AttributeProgressLine bar;
+                        bar.mLabel = getText("Caption_TranslatedAttributeProgressLabel" + suffix);
+                        bar.mRange = std::max(1, toInt(focus, "Range_TranslatedAttributeProgress" + suffix));
+                        bar.mPosition = std::clamp(
+                            toInt(focus, "RangePosition_TranslatedAttributeProgress" + suffix), 0, bar.mRange);
+                        translatedProgressBars.push_back(std::move(bar));
+                    }
+                }
+                descriptionText = sanitizeAttributeDescription(descriptionText, nameText, translatedProgressBars);
+                const std::string normalizedNameText = normalizeVisibleLine(nameText);
 
                 int nameLeft = padding;
                 if (!iconPath.empty())
@@ -864,6 +1431,37 @@ namespace MWGui
 
                 const int topBlockHeight = std::max(iconSize, lineHeight + descHeight);
                 y += topBlockHeight + spacing;
+
+                for (const AttributeProgressLine& barLine : translatedProgressBars)
+                {
+                    if (!barLine.mLabel.empty()
+                        && !lineMatchesHeaderCandidate(normalizeVisibleLine(barLine.mLabel), normalizedNameText))
+                    {
+                        MyGUI::TextBox* labelWidget = mDynamicToolTipBox->createWidget<MyGUI::TextBox>("NormalText",
+                            MyGUI::IntCoord(padding, y, std::max(0, width - padding * 2), lineHeight),
+                            MyGUI::Align::Center | MyGUI::Align::Top);
+                        labelWidget->setTextAlign(MyGUI::Align::Center | MyGUI::Align::VCenter);
+                        labelWidget->setCaption(barLine.mLabel);
+                        y += lineHeight + 4;
+                    }
+
+                    const int progressBarWidth = std::min(220, std::max(0, width - padding * 2));
+                    const int progressBarLeft = (width - progressBarWidth) / 2;
+                    MyGUI::ProgressBar* bar = mDynamicToolTipBox->createWidget<MyGUI::ProgressBar>("MW_Progress_Red",
+                        MyGUI::IntCoord(progressBarLeft, y, progressBarWidth, barHeight),
+                        MyGUI::Align::Center | MyGUI::Align::Top);
+                    bar->setProgressRange(barLine.mRange);
+                    bar->setProgressPosition(barLine.mPosition);
+
+                    const int textHeight = 16;
+                    const int textTop = std::max(0, (barHeight - textHeight) / 2 - 1);
+                    MyGUI::TextBox* text = bar->createWidget<MyGUI::TextBox>("ProgressText",
+                        MyGUI::IntCoord(0, textTop, progressBarWidth, textHeight), MyGUI::Align::Stretch);
+                    text->setTextAlign(MyGUI::Align::Center | MyGUI::Align::VCenter);
+                    text->setCaption(MyGUI::utility::toString(barLine.mPosition, "/", barLine.mRange));
+
+                    y += barHeight + spacing;
+                }
             }
             else if (layout == "HealthToolTip")
             {
@@ -914,8 +1512,9 @@ namespace MWGui
                 spacing = 6;
                 y = padding;
 
-                const std::string progressLabel
-                    = MyGUI::LanguageManager::getInstance().replaceTags("#{sLevelProgress}");
+                const std::string progressLabel = !structuredTitle.empty()
+                    ? structuredTitle
+                    : std::string(MyGUI::LanguageManager::getInstance().replaceTags("#{sLevelProgress}"));
                 MyGUI::TextBox* label = mDynamicToolTipBox->createWidget<MyGUI::TextBox>("NormalText",
                     MyGUI::IntCoord(padding, y, std::max(0, width - padding * 2), lineHeight),
                     MyGUI::Align::Center | MyGUI::Align::Top);
@@ -923,25 +1522,48 @@ namespace MWGui
                 label->setCaption(progressLabel);
                 y += lineHeight + spacing;
 
-                const int barWidth = std::min(200, std::max(0, width - padding * 2));
-                const int barLeft = (width - barWidth) / 2;
-                MyGUI::ProgressBar* bar = mDynamicToolTipBox->createWidget<MyGUI::ProgressBar>("MW_Progress_Red",
-                    MyGUI::IntCoord(barLeft, y, barWidth, barHeight), MyGUI::Align::Center | MyGUI::Align::Top);
-                const int range = std::max(1, toInt(focus, "Range_LevelProgress"));
-                const int pos = std::clamp(toInt(focus, "RangePosition_LevelProgress"), 0, range);
-                bar->setProgressRange(range);
-                bar->setProgressPosition(pos);
+                std::vector<AttributeProgressLine> levelBars = structuredBars;
+                if (levelBars.empty())
+                {
+                    AttributeProgressLine barLine;
+                    barLine.mLabel = progressLabel;
+                    barLine.mRange = std::max(1, toInt(focus, "Range_LevelProgress"));
+                    barLine.mPosition = std::clamp(toInt(focus, "RangePosition_LevelProgress"), 0, barLine.mRange);
+                    levelBars.push_back(std::move(barLine));
+                }
+                for (const auto& barLine : levelBars)
+                {
+                    if (!barLine.mLabel.empty()
+                        && !lineMatchesHeaderCandidate(
+                            normalizeVisibleLine(barLine.mLabel), normalizeVisibleLine(progressLabel)))
+                    {
+                        MyGUI::TextBox* barLabel = mDynamicToolTipBox->createWidget<MyGUI::TextBox>("NormalText",
+                            MyGUI::IntCoord(padding, y, std::max(0, width - padding * 2), lineHeight),
+                            MyGUI::Align::Center | MyGUI::Align::Top);
+                        barLabel->setTextAlign(MyGUI::Align::Center | MyGUI::Align::VCenter);
+                        barLabel->setCaption(barLine.mLabel);
+                        y += lineHeight + 4;
+                    }
 
-                const std::string progressText = getText("Caption_LevelProgressText");
-                const int textHeight = 16;
-                const int textTop = std::max(0, (barHeight - textHeight) / 2 - 1);
-                MyGUI::TextBox* text = bar->createWidget<MyGUI::TextBox>(
-                    "ProgressText", MyGUI::IntCoord(0, textTop, barWidth, textHeight), MyGUI::Align::Stretch);
-                text->setTextAlign(MyGUI::Align::Center | MyGUI::Align::VCenter);
-                text->setCaption(progressText);
-                y += barHeight + spacing;
+                    const int barWidth = std::min(200, std::max(0, width - padding * 2));
+                    const int barLeft = (width - barWidth) / 2;
+                    MyGUI::ProgressBar* bar = mDynamicToolTipBox->createWidget<MyGUI::ProgressBar>("MW_Progress_Red",
+                        MyGUI::IntCoord(barLeft, y, barWidth, barHeight), MyGUI::Align::Center | MyGUI::Align::Top);
+                    bar->setProgressRange(barLine.mRange);
+                    bar->setProgressPosition(barLine.mPosition);
 
-                const std::string detailText = getText("Caption_LevelDetailText");
+                    const int textHeight = 16;
+                    const int textTop = std::max(0, (barHeight - textHeight) / 2 - 1);
+                    MyGUI::TextBox* text = bar->createWidget<MyGUI::TextBox>(
+                        "ProgressText", MyGUI::IntCoord(0, textTop, barWidth, textHeight), MyGUI::Align::Stretch);
+                    text->setTextAlign(MyGUI::Align::Center | MyGUI::Align::VCenter);
+                    text->setCaption(MyGUI::utility::toString(barLine.mPosition, "/", barLine.mRange));
+                    y += barHeight + spacing;
+                }
+
+                std::string detailText
+                    = !structuredDescription.empty() ? structuredDescription : getText("Caption_LevelDetailText");
+                detailText = sanitizeStatsDescription(detailText, { progressLabel }, levelBars);
                 if (!detailText.empty())
                 {
                     auto* detail = mDynamicToolTipBox->createWidget<Gui::AutoSizedEditBox>("SandText",
@@ -1049,47 +1671,176 @@ namespace MWGui
                 y = padding;
                 iconPath = focus->isUserString("ImageTexture_SkillImage")
                     ? std::string(focus->getUserString("ImageTexture_SkillImage"))
-                    : (focus->isUserString("ImageTexture_SkillNoProgressImage")
-                            ? std::string(focus->getUserString("ImageTexture_SkillNoProgressImage"))
+                    : (focus->isUserString("ImageTexture_CompactImage")
+                            ? std::string(focus->getUserString("ImageTexture_CompactImage"))
+                            : (focus->isUserString("ImageTexture_SkillNoProgressImage")
+                                    ? std::string(focus->getUserString("ImageTexture_SkillNoProgressImage"))
+                                    : std::string()));
+                if (!structuredIconPath.empty())
+                    iconPath = structuredIconPath;
+                std::string iconColour = focus->isUserString("ImageColour_CompactImage")
+                    ? std::string(focus->getUserString("ImageColour_CompactImage"))
+                    : (focus->isUserString("ImageColour_SkillNoProgressImage")
+                            ? std::string(focus->getUserString("ImageColour_SkillNoProgressImage"))
                             : std::string());
-                nameText
-                    = getText(layout == "SkillNoProgressToolTip" ? "Caption_SkillNoProgressName" : "Caption_SkillName");
-                descriptionText = getText(layout == "SkillNoProgressToolTip" ? "Caption_SkillNoProgressDescription"
-                                                                             : "Caption_SkillDescription");
-                attributeText = getText(
-                    layout == "SkillNoProgressToolTip" ? "Caption_SkillNoProgressAttribute" : "Caption_SkillAttribute");
+                if (!structuredIconColor.empty())
+                    iconColour = structuredIconColor;
+                std::string iconBackgroundPath = focus->isUserString("ImageTexture_CompactImageBackground")
+                    ? std::string(focus->getUserString("ImageTexture_CompactImageBackground"))
+                    : (focus->isUserString("ImageTexture_SkillImageBackground")
+                            ? std::string(focus->getUserString("ImageTexture_SkillImageBackground"))
+                            : std::string());
+                if (!structuredIconBackground.empty())
+                    iconBackgroundPath = structuredIconBackground;
+                std::string iconBackgroundColour = focus->isUserString("ImageColour_CompactImageBackground")
+                    ? std::string(focus->getUserString("ImageColour_CompactImageBackground"))
+                    : (focus->isUserString("ImageColour_SkillImageBackground")
+                            ? std::string(focus->getUserString("ImageColour_SkillImageBackground"))
+                            : std::string());
+                if (!structuredIconBackgroundColor.empty())
+                    iconBackgroundColour = structuredIconBackgroundColor;
+                nameText = !structuredTitle.empty()
+                    ? structuredTitle
+                    : getText(layout == "CompactToolTip"
+                            ? "Caption_CompactName"
+                            : (layout == "SkillNoProgressToolTip" ? "Caption_SkillNoProgressName"
+                                                                  : "Caption_SkillName"));
+                const std::string rawDescriptionText = !structuredDescription.empty()
+                    ? structuredDescription
+                    : getText(layout == "CompactToolTip"
+                            ? "Caption_CompactDescription"
+                            : (layout == "SkillNoProgressToolTip" ? "Caption_SkillNoProgressDescription"
+                                                                  : "Caption_SkillDescription"));
+                descriptionText = rawDescriptionText;
+                constexpr std::string_view postProgressMarker = "[[omw:post-progress]]";
+                if (const std::size_t marker = descriptionText.find(postProgressMarker); marker != std::string::npos)
+                {
+                    postProgressDescription = descriptionText.substr(marker + postProgressMarker.size());
+                    descriptionText.erase(marker);
+                    while (!postProgressDescription.empty()
+                        && (postProgressDescription.front() == '\r' || postProgressDescription.front() == '\n'))
+                        postProgressDescription.erase(postProgressDescription.begin());
+                    while (
+                        !descriptionText.empty() && (descriptionText.back() == '\r' || descriptionText.back() == '\n'))
+                        descriptionText.pop_back();
+                }
+                attributeText = !structuredSubtitle.empty()
+                    ? structuredSubtitle
+                    : getText(layout == "SkillNoProgressToolTip" ? "Caption_SkillNoProgressAttribute"
+                                                                 : "Caption_SkillAttribute");
+                descriptionText
+                    = sanitizeStatsDescription(descriptionText, { nameText, attributeText }, structuredBars);
+                if (descriptionText.empty() && !rawDescriptionText.empty()
+                    && rawDescriptionText.find_first_of("\r\n") == std::string::npos)
+                    descriptionText = rawDescriptionText;
+
+                if (skillLikeLayout)
+                    width = tooltipWidth > 0 ? tooltipWidth : std::max(width, 555);
+
+                const std::string showProgress = focus->isUserString("Visible_SkillProgressVBox")
+                    ? std::string(focus->getUserString("Visible_SkillProgressVBox"))
+                    : std::string();
+                const bool compactProgressHeader
+                    = (layout == "CompactToolTip" || (skillLikeLayout && showProgress == "true"))
+                    && attributeText.empty() && hasSingleVisibleLine(descriptionText);
+                if (layout == "CompactToolTip")
+                {
+                    padding = 14;
+                    spacing = 8;
+                    y = padding;
+                }
+
                 int nameLeft = padding;
                 if (!iconPath.empty())
                 {
+                    const VFS::Manager& vfs = *MWBase::Environment::get().getResourceSystem()->getVFS();
+                    if (!iconBackgroundPath.empty())
+                    {
+                        VFS::Path::Normalized backgroundTexture = VFS::Path::toNormalized(iconBackgroundPath);
+                        if (!vfs.exists(backgroundTexture))
+                        {
+                            backgroundTexture = Misc::ResourceHelpers::correctTexturePath(
+                                VFS::Path::toNormalized(iconBackgroundPath), vfs);
+                        }
+                        if (!vfs.exists(backgroundTexture))
+                        {
+                            backgroundTexture = Misc::ResourceHelpers::correctIconPath(
+                                VFS::Path::toNormalized(iconBackgroundPath), vfs);
+                        }
+
+                        MyGUI::ImageBox* background = mDynamicToolTipBox->createWidget<MyGUI::ImageBox>("ImageBox",
+                            MyGUI::IntCoord(padding, y, iconSize, iconSize), MyGUI::Align::Left | MyGUI::Align::Top);
+                        background->setImageTexture(backgroundTexture);
+                        background->setColour(parseTooltipIconColour(iconBackgroundColour));
+                    }
+
+                    VFS::Path::Normalized iconTexture = VFS::Path::toNormalized(iconPath);
+                    if (!vfs.exists(iconTexture))
+                    {
+                        iconTexture = Misc::ResourceHelpers::correctTexturePath(VFS::Path::toNormalized(iconPath), vfs);
+                    }
+                    if (!vfs.exists(iconTexture))
+                        iconTexture = Misc::ResourceHelpers::correctIconPath(VFS::Path::toNormalized(iconPath), vfs);
+
                     MyGUI::ImageBox* icon = mDynamicToolTipBox->createWidget<MyGUI::ImageBox>("ImageBox",
                         MyGUI::IntCoord(padding, y, iconSize, iconSize), MyGUI::Align::Left | MyGUI::Align::Top);
-                    icon->setImageTexture(Misc::ResourceHelpers::correctIconPath(
-                        VFS::Path::toNormalized(iconPath), *MWBase::Environment::get().getResourceSystem()->getVFS()));
+                    icon->setImageTexture(iconTexture);
+                    icon->setColour(parseTooltipIconColour(iconColour));
                     nameLeft = padding + iconSize + spacing;
                 }
 
                 const int textWidth = std::max(0, width - nameLeft - padding);
+                const int headerTextHeight
+                    = compactProgressHeader || !attributeText.empty() ? lineHeight * 2 : lineHeight;
+                const bool centerStructuredHeader = layout == "SkillNoProgressToolTip" && !structuredTitle.empty()
+                    && iconPath.empty() && attributeText.empty();
+                const int headerTop = layout == "CompactToolTip" || centerStructuredHeader
+                    ? y
+                    : y + std::max(0, (iconSize - headerTextHeight) / 2);
+                int compactDescriptionHeight = 0;
                 if (!nameText.empty())
                 {
                     MyGUI::TextBox* name = mDynamicToolTipBox->createWidget<MyGUI::TextBox>("NormalText",
-                        MyGUI::IntCoord(nameLeft, y, textWidth, lineHeight), MyGUI::Align::Left | MyGUI::Align::Top);
-                    name->setTextAlign(MyGUI::Align::Left | MyGUI::Align::VCenter);
+                        MyGUI::IntCoord(centerStructuredHeader ? padding : nameLeft, headerTop,
+                            centerStructuredHeader ? std::max(0, width - padding * 2) : textWidth, lineHeight),
+                        MyGUI::Align::Left | MyGUI::Align::Top);
+                    name->setTextAlign(
+                        (centerStructuredHeader ? MyGUI::Align::Center : MyGUI::Align::Left) | MyGUI::Align::VCenter);
                     name->setCaption(nameText);
                 }
 
                 if (!attributeText.empty())
                 {
                     MyGUI::TextBox* attr = mDynamicToolTipBox->createWidget<MyGUI::TextBox>("SandText",
-                        MyGUI::IntCoord(nameLeft, y + lineHeight, textWidth, lineHeight),
+                        MyGUI::IntCoord(nameLeft, headerTop + lineHeight, textWidth, lineHeight),
                         MyGUI::Align::Left | MyGUI::Align::Top);
                     attr->setTextAlign(MyGUI::Align::Left | MyGUI::Align::VCenter);
                     attr->setCaption(attributeText);
                 }
+                else if (compactProgressHeader && !descriptionText.empty())
+                {
+                    auto* desc = mDynamicToolTipBox->createWidget<Gui::AutoSizedEditBox>("SandText",
+                        MyGUI::IntCoord(nameLeft, headerTop + lineHeight, textWidth, 0),
+                        MyGUI::Align::Left | MyGUI::Align::Top);
+                    desc->setEditStatic(true);
+                    desc->setNeedKeyFocus(false);
+                    desc->setEditMultiLine(true);
+                    desc->setEditWordWrap(true);
+                    desc->setTextAlign(MyGUI::Align::Left | MyGUI::Align::Top);
+                    desc->setCaptionWithReplacing(descriptionText);
+                    desc->forceTextUpdate();
+                    const MyGUI::IntSize descSize = desc->getRequestedSize();
+                    compactDescriptionHeight = descSize.height;
+                    desc->setSize(MyGUI::IntSize(textWidth, compactDescriptionHeight));
+                }
 
-                const int topBlockHeight = std::max(iconSize, attributeText.empty() ? lineHeight : lineHeight * 2);
+                const int topBlockHeight = centerStructuredHeader
+                    ? headerTextHeight
+                    : std::max(
+                        iconSize, compactProgressHeader ? lineHeight + compactDescriptionHeight : headerTextHeight);
                 y += topBlockHeight + spacing;
 
-                if (!descriptionText.empty())
+                if (!descriptionText.empty() && !compactProgressHeader)
                 {
                     auto* desc = mDynamicToolTipBox->createWidget<Gui::AutoSizedEditBox>("SandText",
                         MyGUI::IntCoord(padding, y, std::max(0, width - padding * 2), 0),
@@ -1105,6 +1856,12 @@ namespace MWGui
                     desc->setSize(MyGUI::IntSize(std::max(0, width - padding * 2), descSize.height));
                     y += descSize.height;
                 }
+            }
+
+            if (layout != "AttributeToolTip" && layout != "LevelToolTip" && !structuredBars.empty())
+            {
+                y += spacing;
+                renderStructuredProgressBars(structuredBars);
             }
 
             if (layout == "SkillToolTip")
@@ -1128,7 +1885,7 @@ namespace MWGui
                     maxed->setCaption(maxedText);
                     y += lineHeight;
                 }
-                else if (showProgress == "true")
+                else if (showProgress == "true" && structuredBars.empty())
                 {
                     const std::string progressLabel
                         = MyGUI::LanguageManager::getInstance().replaceTags("#{sSkillProgress}");
@@ -1158,6 +1915,24 @@ namespace MWGui
 
                     y += barHeight;
                 }
+            }
+
+            if (!postProgressDescription.empty())
+            {
+                y += spacing;
+                auto* postProgress = mDynamicToolTipBox->createWidget<Gui::AutoSizedEditBox>("SandText",
+                    MyGUI::IntCoord(padding, y, std::max(0, width - padding * 2), 0),
+                    MyGUI::Align::Left | MyGUI::Align::Top);
+                postProgress->setEditStatic(true);
+                postProgress->setNeedKeyFocus(false);
+                postProgress->setEditMultiLine(true);
+                postProgress->setEditWordWrap(true);
+                postProgress->setTextAlign(MyGUI::Align::Left | MyGUI::Align::Top);
+                postProgress->setCaptionWithReplacing(postProgressDescription);
+                postProgress->forceTextUpdate();
+                const MyGUI::IntSize postProgressSize = postProgress->getRequestedSize();
+                postProgress->setSize(MyGUI::IntSize(std::max(0, width - padding * 2), postProgressSize.height));
+                y += postProgressSize.height;
             }
 
             const int height = y + padding;
@@ -1205,7 +1980,8 @@ namespace MWGui
             };
 
             const std::string nameText = getText("Caption_ClassName");
-            const std::string descriptionText = getText("Caption_ClassDescription");
+            const std::string descriptionText
+                = removeLeadingDuplicateTooltipHeaders(getText("Caption_ClassDescription"), { nameText });
             const std::string specializationText = getText("Caption_ClassSpecialisation");
 
             mDynamicToolTipBox->setVisible(true);
@@ -1306,7 +2082,8 @@ namespace MWGui
 
             const std::string nameText = getText("Caption_MagicEffectName");
             const std::string schoolText = getText("Caption_MagicEffectSchool");
-            const std::string descriptionText = getText("Caption_MagicEffectDescription");
+            const std::string descriptionText = removeLeadingDuplicateTooltipHeaders(
+                getText("Caption_MagicEffectDescription"), { nameText, schoolText });
             const std::string iconTexture = focus->isUserString("ImageTexture_MagicEffectImage")
                 ? std::string(focus->getUserString("ImageTexture_MagicEffectImage"))
                 : std::string();
@@ -1434,10 +2211,14 @@ namespace MWGui
                 {
                     position.left = viewportSize.width - size.width;
                 }
+                if (position.left < 0)
+                    position.left = 0;
                 if ((position.top + size.height) > viewportSize.height)
                 {
                     position.top = mousePos.top - size.height - offsetUp;
                 }
+                if (position.top < 0)
+                    position.top = 0;
             };
 
             if (type == "Layout")
@@ -2085,7 +2866,7 @@ namespace MWGui
                     tooltipSize = createToolTip(info, checkOwned(), 0, false);
                 }
                 else
-                    tooltipSize = getToolTipViaPtr(mFocusObject.getCellRef().getCount(), true, false, 0, false);
+                    tooltipSize = getToolTipViaPtr(mFocusObject.getCellRef().getCount(), true, checkOwned(), 0, false);
 
                 MyGUI::IntPoint tooltipPosition = MyGUI::InputManager::getInstance().getMousePosition();
                 position(tooltipPosition, tooltipSize, viewSize);
@@ -2505,7 +3286,7 @@ namespace MWGui
                                 = store->get<ESM::MagicEffect>().find(spellEffect.mData.mEffectID);
                             if (magicEffect)
                             {
-                                iconTexture = magicEffect->mIcon;
+                                iconTexture = magicEffect->mIcon.getOriginal();
                                 break;
                             }
                         }
@@ -2755,6 +3536,8 @@ namespace MWGui
         {
             position.left = viewportSize.width - size.width;
         }
+        if (position.left < 0)
+            position.left = 0;
 
         if (position.top < 0)
             position.top = 0;
@@ -3343,8 +4126,7 @@ namespace MWGui
         const MWWorld::ESMStore& store = *MWBase::Environment::get().getESMStore();
         const VFS::Manager* const vfs = MWBase::Environment::get().getResourceSystem()->getVFS();
         const ESM::Skill* skill = store.get<ESM::Skill>().find(skillId);
-        const ESM::Attribute* attr
-            = store.get<ESM::Attribute>().find(ESM::Attribute::indexToRefId(skill->mData.mAttribute));
+        const ESM::Attribute* attr = store.get<ESM::Attribute>().find(skill->mData.mAttribute);
         const VFS::Path::Normalized iconPath
             = Misc::ResourceHelpers::correctIconPath(VFS::Path::toNormalized(skill->mIcon), *vfs);
 
@@ -3410,7 +4192,7 @@ namespace MWGui
         widget->setUserString("ToolTipType", "Layout");
         widget->setUserString("ToolTipLayout", "BirthSignToolTip");
         widget->setUserString("ImageTexture_BirthSignImage",
-            Misc::ResourceHelpers::correctTexturePath(VFS::Path::toNormalized(sign->mTexture), *vfs));
+            Misc::ResourceHelpers::correctTexturePath(sign->mTexture.getNormalized(), *vfs));
         widget->setUserString("Caption_BirthSignName", sign->mName);
         widget->setUserString("Caption_BirthSignDescription", sign->mDescription);
 
@@ -3489,10 +4271,9 @@ namespace MWGui
         const ESM::MagicEffect* effect = store->get<ESM::MagicEffect>().find(effectId);
 
         const VFS::Manager& vfs = *MWBase::Environment::get().getResourceSystem()->getVFS();
-        VFS::Path::Normalized iconPath
-            = Misc::ResourceHelpers::correctBigIconPath(VFS::Path::toNormalized(effect->mIcon), vfs);
+        VFS::Path::Normalized iconPath = Misc::ResourceHelpers::correctBigIconPath(effect->mIcon.getNormalized(), vfs);
         if (!vfs.exists(iconPath))
-            iconPath = Misc::ResourceHelpers::correctIconPath(VFS::Path::toNormalized(effect->mIcon), vfs);
+            iconPath = Misc::ResourceHelpers::correctIconPath(effect->mIcon.getNormalized(), vfs);
 
         widget->setUserString("ToolTipType", "Layout");
         widget->setUserString("ToolTipLayout", "MagicEffectToolTip");

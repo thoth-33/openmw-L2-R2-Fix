@@ -120,12 +120,14 @@ namespace Resource
 
         void setSpecularMapPattern(const std::string& pattern);
 
-        void setSupportedLightingMethods(const SceneUtil::LightManager::SupportedMethods& supported);
-        bool isSupportedLightingMethod(SceneUtil::LightingMethod method) const;
+        void setSupportsClusteredLighting(bool supported);
+        bool isClusteredLightingSupported() const;
 
         void setOpaqueDepthTex(osg::ref_ptr<osg::Texture> texturePing, osg::ref_ptr<osg::Texture> texturePong);
+        void setOpaqueColorTex(osg::ref_ptr<osg::Texture> texturePing, osg::ref_ptr<osg::Texture> texturePong);
 
         osg::ref_ptr<osg::Texture> getOpaqueDepthTex(size_t frame);
+        osg::ref_ptr<osg::Texture> getOpaqueColorTex(size_t frame);
 
         void loadSelectionMarker(
             osg::ref_ptr<osg::Group> parentNode, const char* markerData, long long markerSize) const;
@@ -137,8 +139,6 @@ namespace Resource
             LightBuffer,
             PostProcessor
         };
-        void setLightingMethod(SceneUtil::LightingMethod method);
-        SceneUtil::LightingMethod getLightingMethod() const;
 
         void setConvertAlphaTestToAlphaToCoverage(bool convert);
         void setAdjustCoverageForAlphaTest(bool adjustCoverage);
@@ -235,6 +235,7 @@ namespace Resource
         std::string mNormalHeightMapPattern;
         std::string mSpecularMapPattern;
         std::array<osg::ref_ptr<osg::Texture>, 2> mOpaqueDepthTex;
+        std::array<osg::ref_ptr<osg::Texture>, 2> mOpaqueColorTex;
 
         osg::ref_ptr<Resource::SharedStateManager> mSharedStateManager;
 
@@ -250,8 +251,7 @@ namespace Resource
         float mMaxAnisotropy;
 
         unsigned int mParticleSystemMask;
-        SceneUtil::LightingMethod mLightingMethod;
-        SceneUtil::LightManager::SupportedMethods mSupportedLightingMethods;
+        bool mSupportsClusteredLighting = false;
         bool mAutoUseNormalMaps = false;
         bool mAutoUseSpecularMaps = false;
         bool mConvertAlphaTestToAlphaToCoverage = false;

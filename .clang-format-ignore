@@ -1,0 +1,2 @@
+# Prevent clang-format from touching Lua scripts.
+files/data/scripts/**/*.lua

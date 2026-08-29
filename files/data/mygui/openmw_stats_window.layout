@@ -8,7 +8,7 @@
             <UserString key="LeftPaneRatio" value="0.44"/>
 
             <!-- Player health stats -->
-            <Widget type="Widget" skin="MW_Box" position="8 8 212 62" align="Left Top HStretch">
+            <Widget type="Widget" skin="MW_Box" position="8 8 212 62" align="Left Top HStretch" name="LeftHealthBox">
                 <!-- Health -->
                 <Widget type="Widget" skin="" position="4 4 204 18" name="Health" align="Left Top HStretch">
                     <Property key="NeedMouse" value="true"/>
@@ -21,7 +21,7 @@
                     </Widget>
                     <Widget type="ProgressBar" skin="MW_Progress_Red" position="74 0 130 18" name="HBar" align="Right Top">
                         <Property key="NeedMouse" value="false"/>
-                        <Widget type="TextBox" skin="ProgressTextController" position="0 0 130 16" name="HBarT" align="Right VCenter">
+                        <Widget type="TextBox" skin="ProgressTextController" position="0 1 130 16" name="HBarT" align="Right VCenter">
                             <Property key="NeedMouse" value="false"/>
                         </Widget>
                     </Widget>
@@ -41,7 +41,7 @@
 
                     <Widget type="ProgressBar" skin="MW_Progress_Blue" position="74 0 130 18" name="MBar" align="Right Top">
                         <Property key="NeedMouse" value="false"/>
-                        <Widget type="TextBox" skin="ProgressTextController" position="0 0 130 16" name="MBarT" align="Right VCenter">
+                        <Widget type="TextBox" skin="ProgressTextController" position="0 1 130 16" name="MBarT" align="Right VCenter">
                             <Property key="NeedMouse" value="false"/>
                         </Widget>
                     </Widget>
@@ -61,7 +61,7 @@
 
                     <Widget type="ProgressBar" skin="MW_Progress_Green" position="74 0 130 18" name="FBar" align="Right Top">
                         <Property key="NeedMouse" value="false"/>
-                        <Widget type="TextBox" skin="ProgressTextController" position="0 0 130 16" name="FBarT" align="Right VCenter">
+                        <Widget type="TextBox" skin="ProgressTextController" position="0 1 130 16" name="FBarT" align="Right VCenter">
                             <Property key="NeedMouse" value="false"/>
                         </Widget>
                     </Widget>
@@ -69,7 +69,7 @@
             </Widget>
 
             <!-- Player level, race and class -->
-            <Widget type="Widget" skin="MW_Box" position="8 78 212 80" align="Top HStretch">
+            <Widget type="Widget" skin="MW_Box" position="8 78 212 80" align="Top HStretch" name="LeftLevelBox">
                 <Widget type="HBox" position="4 4 204 18" align="Top HStretch">
                     <Widget type="AutoSizedTextBox" skin="NormalTextController" position="0 0 200 18" name="Name_str" align="Left Top">
                         <Property key="Caption" value="#{sName}"/>
@@ -127,7 +127,7 @@
                 </Widget>
             </Widget>
 
-            <Widget type="Widget" skin="MW_Box" position="8 166 212 168" align="Left Top Stretch">
+            <Widget type="Widget" skin="MW_Box" position="8 166 212 168" align="Left Top Stretch" name="LeftAttributesBox">
                 <!-- TODO: this should be a scroll view -->
                 <Widget type="Widget" skin="" position="4 4 204 160" align="Left Top Stretch" name="AttributeView" />
             </Widget>

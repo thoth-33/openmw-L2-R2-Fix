@@ -1,10 +1,12 @@
 #include "stats.hpp"
 
 #include <algorithm>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <type_traits>
+#include <unordered_map>
 #include <utility>
 #include <variant>
 
@@ -12,6 +14,7 @@
 #include <components/lua/luastate.hpp>
 #include <components/misc/resourcehelpers.hpp>
 #include <components/resource/resourcesystem.hpp>
+#include <components/vfs/manager.hpp>
 
 #include "context.hpp"
 #include "localscripts.hpp"
@@ -63,6 +66,18 @@ namespace MWLua
 {
     namespace
     {
+        VFS::Path::Normalized resolveStatsWindowImagePath(VFS::Path::NormalizedView path, const VFS::Manager& vfs)
+        {
+            if (vfs.exists(path))
+                return VFS::Path::Normalized(path);
+
+            VFS::Path::Normalized correctedPath = Misc::ResourceHelpers::correctTexturePath(path, vfs);
+            if (vfs.exists(correctedPath))
+                return correctedPath;
+
+            return Misc::ResourceHelpers::correctIconPath(path, vfs);
+        }
+
         static void setCreatureValue(Index, std::string_view prop, const MWWorld::Ptr& ptr, const sol::object& value)
         {
             auto& stats = ptr.getClass().getCreatureStats(ptr);
@@ -665,6 +680,298 @@ namespace MWLua
         sol::state_view lua = context.sol();
         sol::table statsApi(lua, sol::create);
         auto* vfs = MWBase::Environment::get().getResourceSystem()->getVFS();
+        auto statsWindowImagePathCache = std::make_shared<std::unordered_map<std::string, std::string>>();
+
+        statsApi["_setCustomSkillsForStatsWindow"] = [vfs, luaManager = context.mLuaManager, statsWindowImagePathCache](
+                                                         const sol::table& skills) {
+            std::vector<MWBase::LuaManager::CustomSkillForStatsWindow> parsed;
+            parsed.reserve(skills.size());
+
+            const auto resolveImagePath = [&](const std::string& rawPath) -> std::string {
+                if (const auto it = statsWindowImagePathCache->find(rawPath); it != statsWindowImagePathCache->end())
+                    return it->second;
+                const VFS::Path::Normalized normalized = VFS::Path::toNormalized(rawPath);
+                std::string resolved = resolveStatsWindowImagePath(normalized, *vfs);
+                if (statsWindowImagePathCache->size() >= 512)
+                    statsWindowImagePathCache->clear();
+                statsWindowImagePathCache->emplace(rawPath, resolved);
+                return resolved;
+            };
+
+            for (const auto& [_, value] : skills)
+            {
+                if (!value.is<sol::table>())
+                    continue;
+                sol::table t = value.as<sol::table>();
+
+                const std::string id = LuaUtil::getFieldOrNil(t, "id").is<std::string>()
+                    ? LuaUtil::getFieldOrNil(t, "id").as<std::string>()
+                    : std::string{};
+                const std::string name = LuaUtil::getFieldOrNil(t, "name").is<std::string>()
+                    ? LuaUtil::getFieldOrNil(t, "name").as<std::string>()
+                    : std::string{};
+                if (id.empty() || name.empty())
+                    continue;
+
+                MWBase::LuaManager::CustomSkillForStatsWindow s;
+                s.mId = id;
+                s.mName = name;
+
+                if (sol::object desc = LuaUtil::getFieldOrNil(t, "description"); desc.is<std::string>())
+                    s.mDescription = desc.as<std::string>();
+                if (sol::object tooltipTitle = LuaUtil::getFieldOrNil(t, "tooltipTitle");
+                    tooltipTitle.is<std::string>())
+                {
+                    s.mTooltipTitle = tooltipTitle.as<std::string>();
+                }
+                if (sol::object tooltipSubtitle = LuaUtil::getFieldOrNil(t, "tooltipSubtitle");
+                    tooltipSubtitle.is<std::string>())
+                {
+                    s.mTooltipSubtitle = tooltipSubtitle.as<std::string>();
+                }
+                if (sol::object icon = LuaUtil::getFieldOrNil(t, "icon"); icon.is<std::string>())
+                {
+                    s.mIconPath = resolveImagePath(icon.as<std::string>());
+                }
+                if (sol::object iconBackground = LuaUtil::getFieldOrNil(t, "iconBackground");
+                    iconBackground.is<std::string>())
+                {
+                    s.mIconBackgroundPath = resolveImagePath(iconBackground.as<std::string>());
+                }
+                if (sol::object iconColor = LuaUtil::getFieldOrNil(t, "iconColor"); iconColor.is<std::string>())
+                    s.mIconColor = iconColor.as<std::string>();
+                if (sol::object iconBackgroundColor = LuaUtil::getFieldOrNil(t, "iconBackgroundColor");
+                    iconBackgroundColor.is<std::string>())
+                {
+                    s.mIconBackgroundColor = iconBackgroundColor.as<std::string>();
+                }
+                if (sol::object attr = LuaUtil::getFieldOrNil(t, "attribute"); attr.is<std::string>())
+                    s.mAttributeId = attr.as<std::string>();
+                if (sol::object subsection = LuaUtil::getFieldOrNil(t, "subsection"); subsection.is<std::string>())
+                    s.mSubsection = subsection.as<std::string>();
+                if (sol::object displayValue = LuaUtil::getFieldOrNil(t, "displayValue");
+                    displayValue.is<std::string>())
+                {
+                    s.mDisplayValue = displayValue.as<std::string>();
+                }
+                if (sol::object pane = LuaUtil::getFieldOrNil(t, "pane"); pane.is<std::string>())
+                    s.mPane = pane.as<std::string>();
+                if (sol::object placement = LuaUtil::getFieldOrNil(t, "placement"); placement.is<std::string>())
+                    s.mPlacement = placement.as<std::string>();
+                if (sol::object sectionId = LuaUtil::getFieldOrNil(t, "sectionId"); sectionId.is<std::string>())
+                    s.mSectionId = sectionId.as<std::string>();
+                if (sol::object sectionHeader = LuaUtil::getFieldOrNil(t, "sectionHeader");
+                    sectionHeader.is<std::string>())
+                {
+                    s.mSectionHeader = sectionHeader.as<std::string>();
+                }
+                if (sol::object labelColor = LuaUtil::getFieldOrNil(t, "labelColor"); labelColor.is<std::string>())
+                    s.mLabelColor = labelColor.as<std::string>();
+                if (sol::object progressBarSkin = LuaUtil::getFieldOrNil(t, "progressBarSkin");
+                    progressBarSkin.is<std::string>())
+                {
+                    s.mProgressBarSkin = progressBarSkin.as<std::string>();
+                }
+                if (sol::object progressBarColor = LuaUtil::getFieldOrNil(t, "progressBarColor");
+                    progressBarColor.is<std::string>())
+                {
+                    s.mProgressBarColor = progressBarColor.as<std::string>();
+                }
+                if (sol::object progressBarTexture = LuaUtil::getFieldOrNil(t, "progressBarTexture");
+                    progressBarTexture.is<std::string>())
+                {
+                    s.mProgressBarTexture = progressBarTexture.as<std::string>();
+                }
+                if (sol::object progressBarOverlay = LuaUtil::getFieldOrNil(t, "progressBarOverlay");
+                    progressBarOverlay.is<double>())
+                {
+                    s.mProgressBarOverlay = static_cast<float>(progressBarOverlay.as<double>());
+                }
+                else if (sol::object progressBarOverlayNum = LuaUtil::getFieldOrNil(t, "progressBarOverlay");
+                         progressBarOverlayNum.is<int>())
+                {
+                    s.mProgressBarOverlay = static_cast<float>(progressBarOverlayNum.as<int>());
+                }
+                if (sol::object progressBarMarkers = LuaUtil::getFieldOrNil(t, "progressBarMarkers");
+                    progressBarMarkers.is<sol::table>())
+                {
+                    for (const auto& markerPair : progressBarMarkers.as<sol::table>())
+                    {
+                        sol::object markerObj = markerPair.second;
+                        if (markerObj.is<double>())
+                            s.mProgressBarMarkers.push_back(static_cast<float>(markerObj.as<double>()));
+                        else if (markerObj.is<int>())
+                            s.mProgressBarMarkers.push_back(static_cast<float>(markerObj.as<int>()));
+                    }
+                }
+                if (sol::object progressBarOverlayAlpha = LuaUtil::getFieldOrNil(t, "progressBarOverlayAlpha");
+                    progressBarOverlayAlpha.is<double>())
+                {
+                    s.mProgressBarOverlayAlpha = static_cast<float>(progressBarOverlayAlpha.as<double>());
+                }
+                else if (sol::object progressBarOverlayAlphaNum = LuaUtil::getFieldOrNil(t, "progressBarOverlayAlpha");
+                         progressBarOverlayAlphaNum.is<int>())
+                {
+                    s.mProgressBarOverlayAlpha = static_cast<float>(progressBarOverlayAlphaNum.as<int>());
+                }
+                if (sol::object progressBarArrow = LuaUtil::getFieldOrNil(t, "progressBarArrow");
+                    progressBarArrow.is<sol::table>())
+                {
+                    sol::table arrow = progressBarArrow.as<sol::table>();
+                    if (sol::object texture = LuaUtil::getFieldOrNil(arrow, "texture"); texture.is<std::string>())
+                    {
+                        s.mProgressBarArrow.mTexture = resolveImagePath(texture.as<std::string>());
+                    }
+                    if (sol::object color = LuaUtil::getFieldOrNil(arrow, "color"); color.is<std::string>())
+                        s.mProgressBarArrow.mColor = color.as<std::string>();
+                    if (sol::object alpha = LuaUtil::getFieldOrNil(arrow, "alpha"); alpha.is<double>())
+                        s.mProgressBarArrow.mAlpha = static_cast<float>(alpha.as<double>());
+                    else if (alpha.is<int>())
+                        s.mProgressBarArrow.mAlpha = static_cast<float>(alpha.as<int>());
+                    if (sol::object sizeX = LuaUtil::getFieldOrNil(arrow, "sizeX"); sizeX.is<double>())
+                        s.mProgressBarArrow.mSizeX = static_cast<float>(sizeX.as<double>());
+                    else if (sizeX.is<int>())
+                        s.mProgressBarArrow.mSizeX = static_cast<float>(sizeX.as<int>());
+                    if (sol::object sizeY = LuaUtil::getFieldOrNil(arrow, "sizeY"); sizeY.is<double>())
+                        s.mProgressBarArrow.mSizeY = static_cast<float>(sizeY.as<double>());
+                    else if (sizeY.is<int>())
+                        s.mProgressBarArrow.mSizeY = static_cast<float>(sizeY.as<int>());
+                    if (sol::object positionX = LuaUtil::getFieldOrNil(arrow, "positionX"); positionX.is<double>())
+                        s.mProgressBarArrow.mPositionX = static_cast<float>(positionX.as<double>());
+                    else if (positionX.is<int>())
+                        s.mProgressBarArrow.mPositionX = static_cast<float>(positionX.as<int>());
+                    if (sol::object positionY = LuaUtil::getFieldOrNil(arrow, "positionY"); positionY.is<double>())
+                        s.mProgressBarArrow.mPositionY = static_cast<float>(positionY.as<double>());
+                    else if (positionY.is<int>())
+                        s.mProgressBarArrow.mPositionY = static_cast<float>(positionY.as<int>());
+                    if (sol::object anchorX = LuaUtil::getFieldOrNil(arrow, "anchorX"); anchorX.is<double>())
+                        s.mProgressBarArrow.mAnchorX = static_cast<float>(anchorX.as<double>());
+                    else if (anchorX.is<int>())
+                        s.mProgressBarArrow.mAnchorX = static_cast<float>(anchorX.as<int>());
+                    if (sol::object anchorY = LuaUtil::getFieldOrNil(arrow, "anchorY"); anchorY.is<double>())
+                        s.mProgressBarArrow.mAnchorY = static_cast<float>(anchorY.as<double>());
+                    else if (anchorY.is<int>())
+                        s.mProgressBarArrow.mAnchorY = static_cast<float>(anchorY.as<int>());
+                }
+                if (sol::object bottomOverlays = LuaUtil::getFieldOrNil(t, "progressBarBottomOverlays");
+                    bottomOverlays.is<sol::table>())
+                {
+                    for (const auto& overlayPair : bottomOverlays.as<sol::table>())
+                    {
+                        sol::object overlayObj = overlayPair.second;
+                        if (!overlayObj.is<sol::table>())
+                            continue;
+                        sol::table overlay = overlayObj.as<sol::table>();
+                        MWBase::LuaManager::CustomSkillForStatsWindow::ProgressBarBottomOverlay entry;
+                        if (sol::object width = LuaUtil::getFieldOrNil(overlay, "width"); width.is<double>())
+                            entry.mWidth = static_cast<float>(width.as<double>());
+                        else if (width.is<int>())
+                            entry.mWidth = static_cast<float>(width.as<int>());
+                        if (sol::object height = LuaUtil::getFieldOrNil(overlay, "height"); height.is<double>())
+                            entry.mHeight = static_cast<float>(height.as<double>());
+                        else if (height.is<int>())
+                            entry.mHeight = static_cast<float>(height.as<int>());
+                        if (sol::object positionX = LuaUtil::getFieldOrNil(overlay, "positionX");
+                            positionX.is<double>())
+                            entry.mPositionX = static_cast<float>(positionX.as<double>());
+                        else if (positionX.is<int>())
+                            entry.mPositionX = static_cast<float>(positionX.as<int>());
+                        if (sol::object anchorX = LuaUtil::getFieldOrNil(overlay, "anchorX"); anchorX.is<double>())
+                            entry.mAnchorX = static_cast<float>(anchorX.as<double>());
+                        else if (anchorX.is<int>())
+                            entry.mAnchorX = static_cast<float>(anchorX.as<int>());
+                        if (sol::object color = LuaUtil::getFieldOrNil(overlay, "color"); color.is<std::string>())
+                            entry.mColor = color.as<std::string>();
+                        if (sol::object texture = LuaUtil::getFieldOrNil(overlay, "texture"); texture.is<std::string>())
+                        {
+                            entry.mTexture = resolveImagePath(texture.as<std::string>());
+                        }
+                        if (sol::object alpha = LuaUtil::getFieldOrNil(overlay, "alpha"); alpha.is<double>())
+                            entry.mAlpha = static_cast<float>(alpha.as<double>());
+                        else if (alpha.is<int>())
+                            entry.mAlpha = static_cast<float>(alpha.as<int>());
+                        s.mProgressBarBottomOverlays.push_back(std::move(entry));
+                    }
+                }
+                if (sol::object indent = LuaUtil::getFieldOrNil(t, "indent"); indent.is<int>())
+                    s.mIndent = std::max(0, indent.as<int>());
+                else if (sol::object indentNum = LuaUtil::getFieldOrNil(t, "indent"); indentNum.is<double>())
+                    s.mIndent = std::max(0, static_cast<int>(indentNum.as<double>()));
+                else if (sol::object indentBool = LuaUtil::getFieldOrNil(t, "indent"); indentBool.is<bool>())
+                    s.mIndent = indentBool.as<bool>() ? 12 : 0;
+
+                if (sol::object base = LuaUtil::getFieldOrNil(t, "base"); base.is<int>())
+                    s.mBase = base.as<int>();
+                else if (sol::object baseNum = LuaUtil::getFieldOrNil(t, "base"); baseNum.is<double>())
+                    s.mBase = static_cast<int>(baseNum.as<double>());
+
+                if (sol::object modified = LuaUtil::getFieldOrNil(t, "modified"); modified.is<int>())
+                    s.mModified = modified.as<int>();
+                else if (sol::object modNum = LuaUtil::getFieldOrNil(t, "modified"); modNum.is<double>())
+                    s.mModified = static_cast<int>(modNum.as<double>());
+                else
+                    s.mModified = s.mBase;
+
+                if (sol::object progress = LuaUtil::getFieldOrNil(t, "progress"); progress.is<double>())
+                    s.mProgress = static_cast<float>(progress.as<double>());
+                else if (sol::object progressNum = LuaUtil::getFieldOrNil(t, "progress"); progressNum.is<int>())
+                    s.mProgress = static_cast<float>(progressNum.as<int>());
+
+                if (sol::object max = LuaUtil::getFieldOrNil(t, "maxLevel"); max.is<int>())
+                    s.mMaxLevel = max.as<int>();
+                else if (sol::object maxNum = LuaUtil::getFieldOrNil(t, "maxLevel"); maxNum.is<double>())
+                    s.mMaxLevel = static_cast<int>(maxNum.as<double>());
+
+                if (sol::object showProgress = LuaUtil::getFieldOrNil(t, "showProgress"); showProgress.is<bool>())
+                    s.mShowProgress = showProgress.as<bool>();
+                if (sol::object order = LuaUtil::getFieldOrNil(t, "order"); order.is<int>())
+                    s.mOrder = order.as<int>();
+                else if (sol::object orderNum = LuaUtil::getFieldOrNil(t, "order"); orderNum.is<double>())
+                    s.mOrder = static_cast<int>(orderNum.as<double>());
+
+                if (sol::object visible = LuaUtil::getFieldOrNil(t, "visible"); visible.is<bool>())
+                    s.mVisible = visible.as<bool>();
+
+                if (sol::object barsObj = LuaUtil::getFieldOrNil(t, "tooltipProgressBars"); barsObj.is<sol::table>())
+                {
+                    sol::table barsTable = barsObj.as<sol::table>();
+                    for (const auto& [barIndex, barValue] : barsTable)
+                    {
+                        if (!barValue.is<sol::table>())
+                            continue;
+                        sol::table barTable = barValue.as<sol::table>();
+                        MWBase::LuaManager::CustomSkillForStatsWindow::TooltipProgressBar bar;
+
+                        if (sol::object valueObj = LuaUtil::getFieldOrNil(barTable, "value"); valueObj.is<double>())
+                            bar.mValue = static_cast<float>(valueObj.as<double>());
+                        else if (sol::object valueInt = LuaUtil::getFieldOrNil(barTable, "value"); valueInt.is<int>())
+                            bar.mValue = static_cast<float>(valueInt.as<int>());
+                        else
+                            continue;
+
+                        if (sol::object maxObj = LuaUtil::getFieldOrNil(barTable, "maxValue"); maxObj.is<double>())
+                            bar.mMaxValue = static_cast<float>(maxObj.as<double>());
+                        else if (sol::object maxInt = LuaUtil::getFieldOrNil(barTable, "maxValue"); maxInt.is<int>())
+                            bar.mMaxValue = static_cast<float>(maxInt.as<int>());
+                        else
+                            continue;
+
+                        if (sol::object labelObj = LuaUtil::getFieldOrNil(barTable, "label");
+                            labelObj.is<std::string>())
+                            bar.mLabel = labelObj.as<std::string>();
+
+                        s.mTooltipProgressBars.push_back(std::move(bar));
+                    }
+                }
+
+                parsed.push_back(std::move(s));
+            }
+
+            luaManager->setCustomSkillsForStatsWindow(std::move(parsed));
+        };
+
+        statsApi["_clearCustomSkillsForStatsWindow"]
+            = [luaManager = context.mLuaManager]() { luaManager->clearCustomSkillsForStatsWindow(); };
 
         sol::table attributes(lua, sol::create);
         addRecordFunctionBinding<ESM::Attribute>(attributes, context);
@@ -708,9 +1015,8 @@ namespace MWLua
                 return nullptr;
             return &*rec.mSchool;
         });
-        skillT["attribute"] = sol::readonly_property([](const ESM::Skill& rec) -> std::string {
-            return ESM::Attribute::indexToRefId(rec.mData.mAttribute).serializeText();
-        });
+        skillT["attribute"]
+            = sol::readonly_property([](const ESM::Skill& rec) -> ESM::RefId { return rec.mData.mAttribute; });
         skillT["skillGain"] = sol::readonly_property([lua](const ESM::Skill& rec) -> sol::table {
             sol::table res(lua, sol::create);
             int index = 1;

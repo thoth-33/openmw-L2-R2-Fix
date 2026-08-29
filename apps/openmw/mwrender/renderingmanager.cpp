@@ -1,13 +1,10 @@
 #include "renderingmanager.hpp"
 
 #include <cstdlib>
-#include <limits>
 
 #include <osg/ClipControl>
 #include <osg/ComputeBoundsVisitor>
 #include <osg/Group>
-#include <osg/Light>
-#include <osg/Material>
 #include <osg/Matrix>
 #include <osg/UserDataContainer>
 
@@ -34,9 +31,12 @@
 #include <components/sceneutil/cullsafeboundsvisitor.hpp>
 #include <components/sceneutil/depth.hpp>
 #include <components/sceneutil/lightmanager.hpp>
+#include <components/sceneutil/material.hpp>
 #include <components/sceneutil/positionattitudetransform.hpp>
+#include <components/sceneutil/rtt.hpp>
 #include <components/sceneutil/shadow.hpp>
 #include <components/sceneutil/stateupdater.hpp>
+#include <components/sceneutil/texmat.hpp>
 #include <components/sceneutil/visitor.hpp>
 #include <components/sceneutil/workqueue.hpp>
 #include <components/sceneutil/writescene.hpp>
@@ -83,6 +83,55 @@
 #include "util.hpp"
 #include "vismask.hpp"
 #include "water.hpp"
+
+namespace
+{
+    class LightManagerUpdateVisitor : public osg::NodeVisitor
+    {
+    public:
+        LightManagerUpdateVisitor()
+            : osg::NodeVisitor(TRAVERSE_ALL_CHILDREN)
+        {
+            setNodeMaskOverride(~0u);
+        }
+
+        void apply(osg::Node& node) override
+        {
+            if (auto* rtt = dynamic_cast<SceneUtil::RTTNode*>(&node))
+            {
+                for (const auto& [_, vdd] : rtt->getViewDependentDataMap())
+                {
+                    traverse(*vdd->mCamera.get());
+                }
+            }
+
+            traverse(node);
+        }
+
+        void apply(osg::Group& node) override
+        {
+            if (auto* lm = dynamic_cast<SceneUtil::LightManager*>(&node))
+            {
+                if (mDoThreadUnsafeOps)
+                {
+                    lm->updateMaxLights(Settings::shaders().mMaxLights);
+                    lm->enableClustered(Settings::shaders().mClusteredLighting);
+                }
+
+                lm->processChangedSettings(Settings::shaders().mLightRadiusMultiplier,
+                    Settings::shaders().mMaximumLightDistance, Settings::shaders().mLightFadeStart);
+
+                return;
+            }
+            traverse(node);
+        }
+
+        void setDoThreadUnsafeOps(bool doThreadUnsafeOps) { mDoThreadUnsafeOps = doThreadUnsafeOps; }
+
+    private:
+        bool mDoThreadUnsafeOps = false;
+    };
+}
 
 namespace MWRender
 {
@@ -154,19 +203,23 @@ namespace MWRender
 
         // Let LightManager choose which backend to use based on our hint.
         // Ultimately dependent on support for various OpenGL extensions.
-        osg::ref_ptr<SceneUtil::LightManager> sceneRoot = new SceneUtil::LightManager(SceneUtil::LightSettings{
-            .mLightingMethod = Settings::shaders().mLightingMethod,
-            .mMaxLights = Settings::shaders().mMaxLights,
-            .mMaximumLightDistance = Settings::shaders().mMaximumLightDistance,
-            .mLightFadeStart = Settings::shaders().mLightFadeStart,
-            .mLightBoundsMultiplier = Settings::shaders().mLightBoundsMultiplier,
-        });
-        resourceSystem->getSceneManager()->setLightingMethod(sceneRoot->getLightingMethod());
-        resourceSystem->getSceneManager()->setSupportedLightingMethods(sceneRoot->getSupportedLightingMethods());
+        osg::ref_ptr<SceneUtil::LightManager> sceneRoot = new SceneUtil::LightManager(
+            SceneUtil::LightSettings{
+                .mClusteredLighting = Settings::shaders().mClusteredLighting,
+                .mMaxLights = Settings::shaders().mMaxLights,
+                .mMaximumLightDistance = Settings::shaders().mMaximumLightDistance,
+                .mLightFadeStart = Settings::shaders().mLightFadeStart,
+                .mLightRadiusMultiplier = Settings::shaders().mLightRadiusMultiplier,
+            },
+            resourceSystem);
+
+        resourceSystem->getSceneManager()->setSupportsClusteredLighting(sceneRoot->isClusteredSupported());
+
+        // Sync clustered lighting setting so it's more intuitive when viewed in the in-game setting panel
+        Settings::shaders().mClusteredLighting.set(sceneRoot->getClusteredLighting());
 
         sceneRoot->setLightingMask(Mask_Lighting);
         mSceneRoot = sceneRoot;
-        sceneRoot->setStartLight(1);
         sceneRoot->setNodeMask(Mask_Scene);
         sceneRoot->setName("Scene Root");
 
@@ -201,6 +254,7 @@ namespace MWRender
         globalDefines["radialFog"] = (exponentialFog || Settings::fog().mRadialFog) ? "1" : "0";
         globalDefines["exponentialFog"] = exponentialFog ? "1" : "0";
         globalDefines["skyBlending"] = mSkyBlending ? "1" : "0";
+        globalDefines["particlePointLighting"] = Settings::shaders().mParticlePointLighting ? "1" : "0";
 
         for (auto itr = lightDefines.begin(); itr != lightDefines.end(); itr++)
             globalDefines[itr->first] = itr->second;
@@ -216,6 +270,9 @@ namespace MWRender
 
         // It is unnecessary to stop/start the viewer as no frames are being rendered yet.
         mResourceSystem->getSceneManager()->getShaderManager().setGlobalDefines(globalDefines);
+
+        // Only set up the shadow casting shaders once our global defines have been set
+        mShadowManager->setupShaders(mResourceSystem->getSceneManager()->getShaderManager());
 
         mNavMesh = std::make_unique<NavMesh>(mRootNode, mWorkQueue, Settings::navigator().mEnableNavMeshRender,
             Settings::navigator().mNavMeshRenderMode);
@@ -261,19 +318,25 @@ namespace MWRender
 
         mPerViewUniformStateUpdater = new SceneUtil::PerViewUniformStateUpdater(mResourceSystem->getSceneManager(),
             mResourceSystem->getSceneManager()->getShaderManager().reserveGlobalTextureUnits(
-                Shader::ShaderManager::Slot::OpaqueDepthTexture));
+                Shader::ShaderManager::Slot::OpaqueDepthTexture),
+            mResourceSystem->getSceneManager()->getShaderManager().reserveGlobalTextureUnits(
+                Shader::ShaderManager::Slot::OpaqueColorTexture));
         rootNode->addCullCallback(mPerViewUniformStateUpdater);
 
         mPostProcessor = new PostProcessor(*this, viewer, mRootNode, resourceSystem->getVFS());
         resourceSystem->getSceneManager()->setOpaqueDepthTex(
             mPostProcessor->getTexture(PostProcessor::Tex_OpaqueDepth, 0),
             mPostProcessor->getTexture(PostProcessor::Tex_OpaqueDepth, 1));
+        resourceSystem->getSceneManager()->setOpaqueColorTex(
+            mPostProcessor->getTexture(PostProcessor::Tex_OpaqueColor, 0),
+            mPostProcessor->getTexture(PostProcessor::Tex_OpaqueColor, 1));
         resourceSystem->getSceneManager()->setSupportsNormalsRT(mPostProcessor->getSupportsNormalsRT());
         resourceSystem->getSceneManager()->setWeatherParticleOcclusion(Settings::shaders().mWeatherParticleOcclusion);
 
         // water goes after terrain for correct waterculling order
         mWater = std::make_unique<Water>(
             sceneRoot->getParent(0), sceneRoot, mResourceSystem, mViewer->getIncrementalCompileOperation());
+        mPostProcessor->setupTransparentBin(mWater.get());
 
         mCamera = std::make_unique<Camera>(mViewer->getCamera());
 
@@ -281,28 +344,21 @@ namespace MWRender
 
         mViewer->setLightingMode(osgViewer::View::NO_LIGHT);
 
-        osg::ref_ptr<osg::LightSource> source = new osg::LightSource;
-        source->setNodeMask(Mask_Lighting);
-        mSunLight = new osg::Light;
-        source->setLight(mSunLight);
+        mSunLight = new SceneUtil::Light;
         mSunLight->setDiffuse(osg::Vec4f(0, 0, 0, 1));
         mSunLight->setAmbient(osg::Vec4f(0, 0, 0, 1));
         mSunLight->setSpecular(osg::Vec4f(0, 0, 0, 0));
         mSunLight->setConstantAttenuation(1.f);
         sceneRoot->setSunlight(mSunLight);
-        sceneRoot->addChild(source);
 
         sceneRoot->getOrCreateStateSet()->setMode(GL_CULL_FACE, osg::StateAttribute::ON);
         sceneRoot->getOrCreateStateSet()->setMode(GL_NORMALIZE, osg::StateAttribute::ON);
-        osg::ref_ptr<osg::Material> defaultMat(new osg::Material);
-        defaultMat->setColorMode(osg::Material::OFF);
-        defaultMat->setAmbient(osg::Material::FRONT_AND_BACK, osg::Vec4f(1, 1, 1, 1));
-        defaultMat->setDiffuse(osg::Material::FRONT_AND_BACK, osg::Vec4f(1, 1, 1, 1));
-        defaultMat->setSpecular(osg::Material::FRONT_AND_BACK, osg::Vec4f(0.f, 0.f, 0.f, 0.f));
+        osg::ref_ptr<SceneUtil::Material> defaultMat(new SceneUtil::Material);
+        defaultMat->updateStateSet(sceneRoot->getOrCreateStateSet());
         sceneRoot->getOrCreateStateSet()->setAttribute(defaultMat);
-        sceneRoot->getOrCreateStateSet()->addUniform(new osg::Uniform("emissiveMult", 1.f));
-        sceneRoot->getOrCreateStateSet()->addUniform(new osg::Uniform("specStrength", 1.f));
         sceneRoot->getOrCreateStateSet()->addUniform(new osg::Uniform("distortionStrength", 0.f));
+        sceneRoot->getOrCreateStateSet()->addUniform(new osg::Uniform("alpha", 1.f));
+        sceneRoot->getOrCreateStateSet()->addUniform(new osg::Uniform("actorFade", 1.f));
 
         resourceSystem->getSceneManager()->setUpNormalsRTForStateSet(sceneRoot->getOrCreateStateSet(), true);
 
@@ -316,8 +372,6 @@ namespace MWRender
                 Shader::ShaderManager::Slot::SkyTexture);
             mPerViewUniformStateUpdater->enableSkyRTT(skyTextureUnit, mSky->getSkyRTT());
         }
-
-        source->setStateSetModes(*mRootNode->getOrCreateStateSet(), osg::StateAttribute::ON);
 
         osg::Camera::CullingMode cullingMode = osg::Camera::DEFAULT_CULLING | osg::Camera::FAR_PLANE_CULLING;
 
@@ -338,12 +392,11 @@ namespace MWRender
         NifOsg::Loader::setHiddenNodeMask(Mask_UpdateVisitor);
         NifOsg::Loader::setIntersectionDisabledNodeMask(Mask_Effect);
         NifOsg::Loader::setSoftEffectEnabled(Settings::shaders().mSoftParticles);
-        Nif::Reader::setLoadUnsupportedFiles(Settings::models().mLoadUnsupportedNifFiles);
 
         mStateUpdater->setFogEnd(mViewDistance);
 
         // Hopefully, anything genuinely requiring the default alpha func of GL_ALWAYS explicitly sets it
-        mRootNode->getOrCreateStateSet()->setAttribute(Shader::RemovedAlphaFunc::getInstance(GL_ALWAYS));
+        mViewer->getSceneData()->getOrCreateStateSet()->setAttribute(Shader::RemovedAlphaFunc::getInstance(GL_ALWAYS));
         // The transparent renderbin sets alpha testing on because that was faster on old GPUs. It's now slower and
         // breaks things.
         mRootNode->getOrCreateStateSet()->setMode(GL_ALPHA_TEST, osg::StateAttribute::OFF);
@@ -355,6 +408,8 @@ namespace MWRender
             mRootNode->getOrCreateStateSet()->setAttributeAndModes(new SceneUtil::AutoDepth, osg::StateAttribute::ON);
             mRootNode->getOrCreateStateSet()->setAttributeAndModes(clipcontrol, osg::StateAttribute::ON);
         }
+
+        SceneUtil::initTexMatForStateSet(*mViewer->getSceneData()->getOrCreateStateSet());
 
         mRootNode->getOrCreateStateSet()->setMode(
             GL_LIGHTING, osg::StateAttribute::OFF | osg::StateAttribute::PROTECTED | osg::StateAttribute::OVERRIDE);
@@ -462,7 +517,7 @@ namespace MWRender
     {
         bool isInterior = !cell.isExterior() && !cell.isQuasiExterior();
         bool needsAdjusting = false;
-        needsAdjusting = isInterior && !Settings::shaders().mClassicFalloff;
+        needsAdjusting = isInterior && (!Settings::shaders().mClassicFalloff || Settings::shaders().mClusteredLighting);
 
         osg::Vec4f ambient = SceneUtil::colourFromRGB(cell.getMood().mAmbiantColor);
 
@@ -491,7 +546,7 @@ namespace MWRender
 
         osg::Vec4f diffuse = SceneUtil::colourFromRGB(cell.getMood().mDirectionalColor);
 
-        setSunColour(diffuse, diffuse, 1.f);
+        setSunColour(diffuse, diffuse, 0.f);
         // This is total nonsense but it's what Morrowind uses
         static const osg::Vec4f interiorSunPos
             = osg::Vec4f(-1.f, osg::DegreesToRadians(45.f), osg::DegreesToRadians(45.f), 0.f);
@@ -508,6 +563,11 @@ namespace MWRender
 
         mPostProcessor->getStateUpdater()->setSunColor(diffuse);
         mPostProcessor->getStateUpdater()->setSunVis(sunVis);
+    }
+
+    const osg::Vec4f& RenderingManager::getSunLightPosition() const
+    {
+        return mSunLight->getPosition();
     }
 
     void RenderingManager::setSunDirection(const osg::Vec3f& direction)
@@ -602,7 +662,9 @@ namespace MWRender
         }
         else if (mode == Render_Water)
         {
-            return mWater->toggle();
+            const bool enabled = mWater->toggle();
+            mStateUpdater->setWaterEnabled(mWater->isVisible());
+            return enabled;
         }
         else if (mode == Render_Scene)
         {
@@ -680,15 +742,24 @@ namespace MWRender
         }
         mCamera->update(dt, paused);
 
+        float fogStart = mFog->getFogStart(false);
+        float fogEnd = mFog->getFogEnd(false);
+        osg::Vec4f fogColor = mFog->getFogColor(false);
+
+        float fogUnderwaterStart = mFog->getFogStart(true);
+        float fogUnderwaterEnd = mFog->getFogEnd(true);
+        osg::Vec4f fogUnderwaterColor = mFog->getFogColor(true);
+
         bool isUnderwater = mWater->isUnderwater(mCamera->getPosition());
 
-        float fogStart = mFog->getFogStart(isUnderwater);
-        float fogEnd = mFog->getFogEnd(isUnderwater);
-        osg::Vec4f fogColor = mFog->getFogColor(isUnderwater);
-
+        mStateUpdater->setFogColor(fogColor);
         mStateUpdater->setFogStart(fogStart);
         mStateUpdater->setFogEnd(fogEnd);
-        setFogColor(fogColor);
+        mStateUpdater->setUnderwaterFogStart(fogUnderwaterStart);
+        mStateUpdater->setUnderwaterFogEnd(fogUnderwaterEnd);
+        mStateUpdater->setUnderwaterFogColor(fogUnderwaterColor);
+
+        mViewer->getCamera()->setClearColor(isUnderwater ? fogUnderwaterColor : fogColor);
 
         auto world = MWBase::Environment::get().getWorld();
         const auto& stateUpdater = mPostProcessor->getStateUpdater();
@@ -755,6 +826,7 @@ namespace MWRender
     {
         mWater->setEnabled(enabled);
         mSky->setWaterEnabled(enabled);
+        mStateUpdater->setWaterEnabled(mWater->isVisible());
 
         mPostProcessor->getStateUpdater()->setIsWaterEnabled(enabled);
     }
@@ -764,6 +836,7 @@ namespace MWRender
         mWater->setCullCallback(mTerrain->getHeightCullCallback(height, Mask_Water));
         mWater->setHeight(height);
         mSky->setWaterHeight(height);
+        mStateUpdater->setWaterHeight(height);
 
         mPostProcessor->getStateUpdater()->setWaterHeight(height);
     }
@@ -932,7 +1005,7 @@ namespace MWRender
     };
 
     osg::ref_ptr<osgUtil::IntersectionVisitor> RenderingManager::getIntersectionVisitor(
-        osgUtil::Intersector* intersector, bool ignorePlayer, bool ignoreActors,
+        osgUtil::Intersector* intersector, bool ignorePlayer, bool ignoreActors, bool ignoreTerrain,
         std::span<const MWWorld::Ptr> ignoreList)
     {
         if (!mIntersectionVisitor)
@@ -963,25 +1036,27 @@ namespace MWRender
             mask &= ~(Mask_Player);
         if (ignoreActors)
             mask &= ~(Mask_Actor | Mask_Player);
+        if (ignoreTerrain)
+            mask &= ~(Mask_Terrain);
 
         mIntersectionVisitor->setTraversalMask(mask);
         return mIntersectionVisitor;
     }
 
     RenderingManager::RayResult RenderingManager::castRay(const osg::Vec3f& origin, const osg::Vec3f& dest,
-        bool ignorePlayer, bool ignoreActors, std::span<const MWWorld::Ptr> ignoreList)
+        bool ignorePlayer, bool ignoreActors, bool ignoreTerrain, std::span<const MWWorld::Ptr> ignoreList)
     {
         osg::ref_ptr<osgUtil::LineSegmentIntersector> intersector(
             new osgUtil::LineSegmentIntersector(osgUtil::LineSegmentIntersector::MODEL, origin, dest));
         intersector->setIntersectionLimit(osgUtil::LineSegmentIntersector::LIMIT_NEAREST);
 
-        mRootNode->accept(*getIntersectionVisitor(intersector, ignorePlayer, ignoreActors, ignoreList));
+        mRootNode->accept(*getIntersectionVisitor(intersector, ignorePlayer, ignoreActors, ignoreTerrain, ignoreList));
 
         return getIntersectionResult(intersector, mIntersectionVisitor, ignoreList);
     }
 
     RenderingManager::RayResult RenderingManager::castCameraToViewportRay(
-        const float nX, const float nY, float maxDistance, bool ignorePlayer, bool ignoreActors)
+        const float nX, const float nY, float maxDistance, bool ignorePlayer, bool ignoreActors, bool ignoreTerrain)
     {
         osg::ref_ptr<osgUtil::LineSegmentIntersector> intersector(new osgUtil::LineSegmentIntersector(
             osgUtil::LineSegmentIntersector::PROJECTION, nX * 2.f - 1.f, nY * (-2.f) + 1.f));
@@ -995,7 +1070,7 @@ namespace MWRender
         intersector->setEnd(end);
         intersector->setIntersectionLimit(osgUtil::LineSegmentIntersector::LIMIT_NEAREST);
 
-        mViewer->getCamera()->accept(*getIntersectionVisitor(intersector, ignorePlayer, ignoreActors));
+        mViewer->getCamera()->accept(*getIntersectionVisitor(intersector, ignorePlayer, ignoreActors, ignoreTerrain));
 
         return getIntersectionResult(intersector, mIntersectionVisitor);
     }
@@ -1202,15 +1277,10 @@ namespace MWRender
         if (mNightEyeFactor > 0.f)
             color += osg::Vec4f(0.7f, 0.7f, 0.7f, 0.0f) * mNightEyeFactor;
 
+        mSunLight->setAmbient(color);
+
         mPostProcessor->getStateUpdater()->setAmbientColor(color);
         mStateUpdater->setAmbientColor(color);
-    }
-
-    void RenderingManager::setFogColor(const osg::Vec4f& color)
-    {
-        mViewer->getCamera()->setClearColor(color);
-
-        mStateUpdater->setFogColor(color);
     }
 
     RenderingManager::WorldspaceChunkMgr& RenderingManager::getWorldspaceChunkMgr(ESM::RefId worldspace)
@@ -1328,29 +1398,38 @@ namespace MWRender
                 mViewer->startThreading();
             }
             else if (it->first == "Shaders"
-                && (it->second == "light bounds multiplier" || it->second == "maximum light distance"
-                    || it->second == "light fade start" || it->second == "max lights"))
+                && (it->second == "light radius multiplier" || it->second == "maximum light distance"
+                    || it->second == "light fade start" || it->second == "max lights"
+                    || it->second == "clustered lighting" || it->second == "particle point lighting"))
             {
-                auto* lightManager = getLightRoot();
+                if (MWMechanics::getPlayer().isInCell())
+                    configureAmbient(*MWMechanics::getPlayer().getCell()->getCell());
 
-                lightManager->processChangedSettings(Settings::shaders().mLightBoundsMultiplier,
-                    Settings::shaders().mMaximumLightDistance, Settings::shaders().mLightFadeStart);
+                LightManagerUpdateVisitor visitor;
+                bool lightManagersUpdated = false;
 
-                if (it->second == "max lights")
+                if (it->second == "max lights" || it->second == "clustered lighting"
+                    || it->second == "particle point lighting")
                 {
                     mViewer->stopThreading();
 
-                    lightManager->updateMaxLights(Settings::shaders().mMaxLights);
+                    visitor.setDoThreadUnsafeOps(true);
+                    mViewer->getSceneData()->accept(visitor);
+                    lightManagersUpdated = true;
 
                     auto defines = mResourceSystem->getSceneManager()->getShaderManager().getGlobalDefines();
-                    for (const auto& [name, key] : lightManager->getLightDefines())
+                    for (const auto& [name, key] : getLightRoot()->getLightDefines())
                         defines[name] = key;
+                    defines["particlePointLighting"] = Settings::shaders().mParticlePointLighting ? "1" : "0";
                     mResourceSystem->getSceneManager()->getShaderManager().setGlobalDefines(defines);
 
                     mStateUpdater->reset();
 
                     mViewer->startThreading();
                 }
+
+                if (!lightManagersUpdated)
+                    mViewer->getSceneData()->accept(visitor);
             }
             else if (it->first == "Post Processing" && it->second == "enabled")
             {

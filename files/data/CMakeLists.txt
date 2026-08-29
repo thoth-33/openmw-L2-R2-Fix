@@ -16,6 +16,7 @@ set(BUILTIN_DATA_FILES
     textures/tx_cursor.dds
     textures/H-RESIZE.dds
     textures/V-RESIZE.dds
+    textures/omw_mouse_emulation_cursor.dds
     textures/omw_psx_button_circle.dds
     textures/omw_psx_button_dpad.dds
     textures/omw_psx_button_square.dds
@@ -148,6 +149,7 @@ set(BUILTIN_DATA_FILES
     l10n/OMWControls/sv.yaml
     l10n/OMWControls/pl.yaml
 
+
     # L10n for OpenMW menus and non-game-specific messages
     l10n/OMWEngine/de.yaml
     l10n/OMWEngine/en.yaml
@@ -192,7 +194,8 @@ set(BUILTIN_DATA_FILES
     scripts/omw/console/local.lua
     scripts/omw/console/player.lua
     scripts/omw/console/menu.lua
-    scripts/omw/combat/interface.lua
+    scripts/omw/combat/interface_global.lua
+    scripts/omw/combat/interface_local.lua
     scripts/omw/mechanics/actorcontroller.lua
     scripts/omw/mechanics/animationcontroller.lua
     scripts/omw/mechanics/globalcontroller.lua
@@ -203,6 +206,7 @@ set(BUILTIN_DATA_FILES
     scripts/omw/settings/global.lua
     scripts/omw/settings/common.lua
     scripts/omw/settings/renderers.lua
+    scripts/omw/spellcasting/interface_local.lua
     scripts/omw/mwui/constants.lua
     scripts/omw/mwui/borders.lua
     scripts/omw/mwui/filters.lua
@@ -211,10 +215,19 @@ set(BUILTIN_DATA_FILES
     scripts/omw/mwui/space.lua
     scripts/omw/mwui/init.lua
     scripts/omw/skillhandlers.lua
+    scripts/omw/StatsWindowExtendedBridge.lua
+    scripts/omw/statswindowbridge/signature.lua
+    scripts/omw/statswindowbridge/skillFrameworkBridge.lua
+    scripts/omw/statswindowbridge/sweBridgeRows.lua
+    scripts/omw/statswindowbridge/sweNativeBridge.lua
+    scripts/omw/statswindowbridge/swePublish.lua
+    scripts/omw/statswindowbridge/sweTooltipData.lua
+    scripts/omw/statswindowbridge/sunsDuskBridge.lua
     scripts/omw/crimes.lua
     scripts/omw/ui.lua
     scripts/omw/usehandlers.lua
     scripts/omw/worldeventhandlers.lua
+    scripts/omw/input/button.lua
     scripts/omw/input/settings.lua
     scripts/omw/input/playercontrols.lua
     scripts/omw/input/actionbindings.lua

@@ -25,6 +25,7 @@ namespace Settings
             makeClampSanitizerFloat(0.f, 8) };
         SettingValue<bool> mUseRecommendedScalingDefaults{ mIndex, "GUI", "use recommended scaling defaults", true };
         SettingValue<bool> mSettingsWindowIgnoreScaling{ mIndex, "GUI", "settings window ignore scaling", false };
+        SettingValue<bool> mEnableDynamicActorsSupport{ mIndex, "GUI", "enable dynamic actors support", false };
         SettingValue<int> mFontSize{ mIndex, "GUI", "font size", makeClampSanitizerInt(12, 25) };
         SettingValue<int> mJournalFontSize{ mIndex, "GUI", "journal font size", 16, makeClampSanitizerInt(12, 22) };
         SettingValue<float> mMenuTransparency{ mIndex, "GUI", "menu transparency", makeClampSanitizerFloat(0, 1) };
@@ -33,6 +34,10 @@ namespace Settings
         SettingValue<bool> mUnskippableIntroVideos{ mIndex, "GUI", "unskippable intro videos" };
         SettingValue<bool> mLuaHudHideInMenus{ mIndex, "GUI", "lua hud hide in menus" };
         SettingValue<bool> mControllerMenus{ mIndex, "GUI", "controller menus" };
+        SettingValue<int> mControllerTriggerPressThreshold{ mIndex, "GUI", "controller trigger press",
+            makeClampSanitizerInt(1, 32767) };
+        SettingValue<int> mControllerTriggerReleaseThreshold{ mIndex, "GUI", "controller trigger release",
+            makeClampSanitizerInt(0, 32766) };
         SettingValue<bool> mControllerTooltips{ mIndex, "GUI", "controller tooltips" };
         SettingValue<bool> mControllerJoystickDpad{ mIndex, "GUI", "controller joystick dpad navigation" };
         SettingValue<float> mControllerMenuTurboRepeat{ mIndex, "GUI", "controller menu turbo repeat", 1.5f,

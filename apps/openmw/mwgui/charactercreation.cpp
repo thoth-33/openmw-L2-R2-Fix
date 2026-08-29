@@ -507,13 +507,13 @@ namespace MWGui
             createdClass.mName = mCreateClassDialog->getName();
             createdClass.mDescription = mCreateClassDialog->getDescription();
             createdClass.mData.mSpecialization = mCreateClassDialog->getSpecializationId();
-            createdClass.mData.mIsPlayable = 0x1;
+            createdClass.mData.mIsPlayable = true;
             createdClass.mRecordFlags = 0;
 
             std::vector<ESM::RefId> attributes = mCreateClassDialog->getFavoriteAttributes();
             assert(attributes.size() >= createdClass.mData.mAttribute.size());
             for (size_t i = 0; i < createdClass.mData.mAttribute.size(); ++i)
-                createdClass.mData.mAttribute[i] = ESM::Attribute::refIdToIndex(attributes[i]);
+                createdClass.mData.mAttribute[i] = attributes[i];
 
             std::vector<ESM::RefId> majorSkills = mCreateClassDialog->getMajorSkills();
             std::vector<ESM::RefId> minorSkills = mCreateClassDialog->getMinorSkills();
@@ -521,8 +521,8 @@ namespace MWGui
             assert(minorSkills.size() >= createdClass.mData.mSkills.size());
             for (size_t i = 0; i < createdClass.mData.mSkills.size(); ++i)
             {
-                createdClass.mData.mSkills[i][1] = ESM::Skill::refIdToIndex(majorSkills[i]);
-                createdClass.mData.mSkills[i][0] = ESM::Skill::refIdToIndex(minorSkills[i]);
+                createdClass.mData.mSkills[i][1] = majorSkills[i];
+                createdClass.mData.mSkills[i][0] = minorSkills[i];
             }
 
             MWBase::Environment::get().getMechanicsManager()->setPlayerClass(createdClass);

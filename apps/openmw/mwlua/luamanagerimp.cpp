@@ -63,6 +63,50 @@ namespace MWLua
                 Log(Debug::Warning) << "Found local Lua script that outlived its object";
             return scripts;
         }
+
+        bool customSkillsEqual(const MWBase::LuaManager::CustomSkillForStatsWindow& a,
+            const MWBase::LuaManager::CustomSkillForStatsWindow& b)
+        {
+            if (a.mTooltipProgressBars.size() != b.mTooltipProgressBars.size())
+                return false;
+            for (std::size_t i = 0; i < a.mTooltipProgressBars.size(); ++i)
+            {
+                const auto& lhs = a.mTooltipProgressBars[i];
+                const auto& rhs = b.mTooltipProgressBars[i];
+                if (lhs.mValue != rhs.mValue || lhs.mMaxValue != rhs.mMaxValue || lhs.mLabel != rhs.mLabel)
+                    return false;
+            }
+
+            return a.mId == b.mId && a.mName == b.mName && a.mDescription == b.mDescription
+                && a.mTooltipTitle == b.mTooltipTitle && a.mTooltipSubtitle == b.mTooltipSubtitle
+                && a.mIconPath == b.mIconPath && a.mIconBackgroundPath == b.mIconBackgroundPath
+                && a.mIconColor == b.mIconColor && a.mIconBackgroundColor == b.mIconBackgroundColor
+                && a.mAttributeId == b.mAttributeId && a.mSubsection == b.mSubsection
+                && a.mDisplayValue == b.mDisplayValue && a.mPane == b.mPane && a.mPlacement == b.mPlacement
+                && a.mSectionId == b.mSectionId && a.mSectionHeader == b.mSectionHeader
+                && a.mLabelColor == b.mLabelColor && a.mProgressBarSkin == b.mProgressBarSkin
+                && a.mProgressBarColor == b.mProgressBarColor && a.mProgressBarTexture == b.mProgressBarTexture
+                && a.mProgressBarOverlay == b.mProgressBarOverlay
+                && a.mProgressBarOverlayAlpha == b.mProgressBarOverlayAlpha
+                && a.mProgressBarArrow == b.mProgressBarArrow && a.mProgressBarMarkers == b.mProgressBarMarkers
+                && a.mProgressBarBottomOverlays == b.mProgressBarBottomOverlays && a.mIndent == b.mIndent
+                && a.mBase == b.mBase && a.mModified == b.mModified && a.mProgress == b.mProgress
+                && a.mMaxLevel == b.mMaxLevel && a.mOrder == b.mOrder && a.mShowProgress == b.mShowProgress
+                && a.mVisible == b.mVisible;
+        }
+
+        bool customSkillVectorsEqual(const std::vector<MWBase::LuaManager::CustomSkillForStatsWindow>& lhs,
+            const std::vector<MWBase::LuaManager::CustomSkillForStatsWindow>& rhs)
+        {
+            if (lhs.size() != rhs.size())
+                return false;
+            for (std::size_t i = 0; i < lhs.size(); ++i)
+            {
+                if (!customSkillsEqual(lhs[i], rhs[i]))
+                    return false;
+            }
+            return true;
+        }
     }
 
     static LuaUtil::LuaStateSettings createLuaStateSettings()
@@ -73,6 +117,36 @@ namespace MWLua
             .mMemoryLimit = Settings::lua().mMemoryLimit,
             .mSmallAllocMaxSize = Settings::lua().mSmallAllocMaxSize,
             .mLogMemoryUsage = Settings::lua().mLogMemoryUsage };
+    }
+
+    void LuaManager::setCustomSkillsForStatsWindow(std::vector<MWBase::LuaManager::CustomSkillForStatsWindow> skills)
+    {
+        std::lock_guard<std::mutex> lock(mCustomSkillsForStatsMutex);
+        if (customSkillVectorsEqual(mCustomSkillsForStatsWindow, skills))
+            return;
+        mCustomSkillsForStatsWindow = std::move(skills);
+        ++mCustomSkillsForStatsRevision;
+    }
+
+    void LuaManager::clearCustomSkillsForStatsWindow()
+    {
+        std::lock_guard<std::mutex> lock(mCustomSkillsForStatsMutex);
+        if (mCustomSkillsForStatsWindow.empty())
+            return;
+        mCustomSkillsForStatsWindow.clear();
+        ++mCustomSkillsForStatsRevision;
+    }
+
+    std::vector<MWBase::LuaManager::CustomSkillForStatsWindow> LuaManager::getCustomSkillsForStatsWindow() const
+    {
+        std::lock_guard<std::mutex> lock(mCustomSkillsForStatsMutex);
+        return mCustomSkillsForStatsWindow;
+    }
+
+    std::uint64_t LuaManager::getCustomSkillsForStatsWindowRevision() const
+    {
+        std::lock_guard<std::mutex> lock(mCustomSkillsForStatsMutex);
+        return mCustomSkillsForStatsRevision;
     }
 
     LuaManager::LuaManager(const VFS::Manager* vfs, const std::filesystem::path& libsDir)
@@ -213,9 +287,6 @@ namespace MWLua
 
     void LuaManager::update()
     {
-        if (const int steps = Settings::lua().mGcStepsPerFrame; steps > 0)
-            lua_gc(mLua.unsafeState(), LUA_GCSTEP, steps);
-
         if (mPlayer.isEmpty())
             return; // The game is not started yet.
 
@@ -277,6 +348,11 @@ namespace MWLua
 
             mScriptTracker.unloadInactiveScripts(lua);
         });
+    }
+
+    bool LuaManager::gcStep(int steps)
+    {
+        return lua_gc(mLua.unsafeState(), LUA_GCSTEP, steps) == 1;
     }
 
     void LuaManager::objectTeleported(const MWWorld::Ptr& ptr)
@@ -394,6 +470,7 @@ namespace MWLua
         mMenuInputEvents.clear();
         mObjectLists.clear();
         mGlobalScripts.removeAllScripts();
+        clearCustomSkillsForStatsWindow();
         mGlobalScriptsStarted = false;
         mNewGameStarted = false;
         mDelayedUiModeChangedArg = std::nullopt;
@@ -479,6 +556,18 @@ namespace MWLua
             playerScripts->uiModeChanged(argId, false);
     }
 
+    void LuaManager::viewportResized(int width, int height)
+    {
+        if (!mPlayer.isEmpty())
+        {
+            PlayerScripts* playerScripts = dynamic_cast<PlayerScripts*>(mPlayer.getRefData().getLuaScripts());
+            if (playerScripts)
+                playerScripts->onViewportResized(width, height);
+        }
+
+        mMenuScripts.onViewportResized(width, height);
+    }
+
     void LuaManager::actorDied(const MWWorld::Ptr& actor)
     {
         if (actor.isEmpty())
@@ -508,10 +597,53 @@ namespace MWLua
         });
     }
 
+    void LuaManager::applyMagicEffects(ESM::RefId id, const MWWorld::Ptr& caster, ESM::RefNum item,
+        const MWWorld::Ptr& target, const std::vector<int>& effects, bool ignoreReflect, bool ignoreSpellAbsorption,
+        bool stackable, bool isReflect)
+    {
+        if (!target.isEmpty())
+        {
+            mLua.protectedCall([&](LuaUtil::LuaView& view) {
+                sol::table luaEffects = view.newTable();
+                for (int i = 1; i <= static_cast<int>(effects.size()); i++)
+                    luaEffects[i] = effects[i - 1];
+                sol::table data = view.newTable();
+                if (!caster.isEmpty())
+                    data["caster"] = LObject(caster);
+                if (!item.isZeroOrUnset())
+                    data["item"] = LObject(item);
+                data["id"] = id.serializeText();
+                data["target"] = LObject(target);
+                data["effects"] = luaEffects;
+                data["ignoreReflect"] = ignoreReflect;
+                data["ignoreSpellAbsorption"] = ignoreSpellAbsorption;
+                data["stackable"] = stackable;
+                data["isReflect"] = isReflect;
+                sendLocalEvent(target, "ApplyMagicEffects", data);
+            });
+        }
+    }
+
     void LuaManager::useItem(const MWWorld::Ptr& object, const MWWorld::Ptr& actor, bool force)
     {
         MWBase::Environment::get().getWorldModel()->registerPtr(object);
         mEngineEvents.addToQueue(EngineEvents::OnUseItem{ getId(actor), getId(object), force });
+    }
+
+    void LuaManager::objectDropped(
+        const MWWorld::Ptr& object, const MWWorld::Ptr& actor, const osg::Vec3f& position, const osg::Quat& rotation)
+    {
+        MWBase::Environment::get().getWorldModel()->registerPtr(object);
+        mEngineEvents.addToQueue(
+            EngineEvents::OnDropped{ getId(object), getId(actor), position, LuaUtil::asTransform(rotation) });
+    }
+
+    void LuaManager::objectPlaced(
+        const MWWorld::Ptr& object, const MWWorld::Ptr& actor, const osg::Vec3f& position, const osg::Quat& rotation)
+    {
+        MWBase::Environment::get().getWorldModel()->registerPtr(object);
+        mEngineEvents.addToQueue(
+            EngineEvents::OnPlaced{ getId(object), getId(actor), position, LuaUtil::asTransform(rotation) });
     }
 
     void LuaManager::animationTextKey(const MWWorld::Ptr& actor, const std::string& key)
@@ -583,7 +715,7 @@ namespace MWLua
     }
 
     void LuaManager::onHit(const MWWorld::Ptr& attacker, const MWWorld::Ptr& victim, const MWWorld::Ptr& weapon,
-        const MWWorld::Ptr& ammo, int attackType, float attackStrength, float damage, bool isHealth,
+        const MWWorld::Ptr& ammo, int attackType, float attackStrength, float attackWindUp, float damage, bool isHealth,
         const osg::Vec3f& hitPos, bool successful, MWMechanics::DamageSourceType sourceType)
     {
         mLua.protectedCall([&](LuaUtil::LuaView& view) {
@@ -602,6 +734,7 @@ namespace MWLua
                 data["ammo"] = ammo.getCellRef().getRefId().serializeText();
             data["type"] = attackType;
             data["strength"] = attackStrength;
+            data["windUp"] = attackWindUp;
             data["damage"] = damageTable;
             data["hitPos"] = hitPos;
             data["successful"] = successful;

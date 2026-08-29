@@ -9,6 +9,8 @@
 #include <components/esm3/loadcrea.hpp>
 #include <components/esm3/loaddoor.hpp>
 #include <components/esm3/loadench.hpp>
+#include <components/esm3/loadingr.hpp>
+#include <components/esm3/loadlevlist.hpp>
 #include <components/esm3/loadligh.hpp>
 #include <components/esm3/loadmisc.hpp>
 #include <components/esm3/loadnpc.hpp>
@@ -131,7 +133,7 @@ namespace MWLua
             = [cells3Store, cells4Store](const CellsStore&) { return cells3Store->getSize() + cells4Store->getSize(); };
         cells[sol::meta_function::index]
             = [cells3Store, cells4Store](const CellsStore&, size_t index) -> sol::optional<GCell> {
-            if (index > cells3Store->getSize() + cells3Store->getSize() || index == 0)
+            if (index > cells3Store->getSize() + cells4Store->getSize() || index == 0)
                 return sol::nullopt;
 
             index--; // Translate from Lua's 1-based indexing.
@@ -196,6 +198,10 @@ namespace MWLua
                 checkGameInitialized(lua);
                 return MWBase::Environment::get().getESMStore()->insert(clothing);
             },
+            [lua = context.mLua](const ESM::CreatureLevList& list) -> const ESM::CreatureLevList* {
+                checkGameInitialized(lua);
+                return MWBase::Environment::get().getESMStore()->insert(list);
+            },
             [lua = context.mLua](const ESM::Book& book) -> const ESM::Book* {
                 checkGameInitialized(lua);
                 return MWBase::Environment::get().getESMStore()->insert(book);
@@ -203,6 +209,14 @@ namespace MWLua
             [lua = context.mLua](const ESM::Enchantment& enchantment) -> const ESM::Enchantment* {
                 checkGameInitialized(lua);
                 return MWBase::Environment::get().getESMStore()->insert(enchantment);
+            },
+            [lua = context.mLua](const ESM::Ingredient& ingred) -> const ESM::Ingredient* {
+                checkGameInitialized(lua);
+                return MWBase::Environment::get().getESMStore()->insert(ingred);
+            },
+            [lua = context.mLua](const ESM::ItemLevList& list) -> const ESM::ItemLevList* {
+                checkGameInitialized(lua);
+                return MWBase::Environment::get().getESMStore()->insert(list);
             },
             [lua = context.mLua](const ESM::Miscellaneous& misc) -> const ESM::Miscellaneous* {
                 checkGameInitialized(lua);

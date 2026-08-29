@@ -1731,6 +1731,10 @@ Les logs et préférences modifiées y seront sauvegardés.</translation>
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <source>Enable Dynamic Actors support</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Decodes audio to sound closer to the original Xbox.</source>
         <translation type="unfinished"></translation>
     </message>

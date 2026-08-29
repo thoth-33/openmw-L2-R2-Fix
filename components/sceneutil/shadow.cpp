@@ -36,7 +36,6 @@ namespace SceneUtil
 
         mShadowTechnique->enableShadows();
 
-        mShadowSettings->setLightNum(0);
         mShadowSettings->setReceivesShadowTraversalMask(~0u);
 
         const int numberOfShadowMapsPerLight = settings.mNumberOfShadowMaps;
@@ -80,6 +79,11 @@ namespace SceneUtil
             mShadowTechnique->enableDebugHUD();
         else
             mShadowTechnique->disableDebugHUD();
+    }
+
+    void ShadowManager::setupShaders(Shader::ShaderManager& shaderManager) const
+    {
+        mShadowTechnique->setupCastingShader(shaderManager);
     }
 
     void ShadowManager::disableShadowsForStateSet(osg::StateSet& stateset) const
@@ -131,7 +135,6 @@ namespace SceneUtil
         mShadowSettings = mShadowedScene->getShadowSettings();
         setupShadowSettings(settings, shaderManager);
 
-        mShadowTechnique->setupCastingShader(shaderManager);
         mShadowTechnique->setWorldMask(worldMask);
 
         enableOutdoorMode();

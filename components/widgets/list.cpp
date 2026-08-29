@@ -36,6 +36,11 @@ namespace Gui
         mItems.emplace_back(name, verticalPadding);
     }
 
+    void MWList::addItem(std::string_view name, std::string_view id, int verticalPadding)
+    {
+        mItems.emplace_back(name, id, verticalPadding);
+    }
+
     void MWList::addSeparator()
     {
         addItem({});
@@ -79,7 +84,7 @@ namespace Gui
                 }
                 MyGUI::Button* button = mScrollView->createWidget<MyGUI::Button>(mListItemSkin,
                     MyGUI::IntCoord(0, mItemHeight, mScrollView->getSize().width - scrollBarWidth - 2, 24),
-                    MyGUI::Align::Left | MyGUI::Align::Top, getName() + "_item_" + item.mName);
+                    MyGUI::Align::Left | MyGUI::Align::Top, getName() + "_item_" + item.mId);
                 button->setCaption(item.mName);
                 button->getSubWidgetText()->setWordWrap(true);
                 button->getSubWidgetText()->setTextAlign(MyGUI::Align::Left);
@@ -148,6 +153,12 @@ namespace Gui
         return mItems[at].mName;
     }
 
+    const std::string& MWList::getItemIdAt(size_t at)
+    {
+        assert(at < mItems.size() && "List item out of bounds");
+        return mItems[at].mId;
+    }
+
     void MWList::sort()
     {
         // A special case for separators is not needed for now
@@ -189,6 +200,19 @@ namespace Gui
     {
         std::string search = getName() + "_item_";
         search += name;
+        return mScrollView->findWidget(search)->castType<MyGUI::Button>();
+    }
+
+    MyGUI::Button* MWList::getItemWidgetAt(size_t at)
+    {
+        assert(at < mItems.size() && "List item out of bounds");
+        return getItemWidgetById(mItems[at].mId);
+    }
+
+    MyGUI::Button* MWList::getItemWidgetById(std::string_view id)
+    {
+        std::string search = getName() + "_item_";
+        search += id;
         return mScrollView->findWidget(search)->castType<MyGUI::Button>();
     }
 

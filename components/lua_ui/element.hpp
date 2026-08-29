@@ -1,6 +1,8 @@
 #ifndef OPENMW_LUAUI_ELEMENT
 #define OPENMW_LUAUI_ELEMENT
 
+#include <map>
+#include <memory>
 #include <string_view>
 #include <vector>
 
@@ -21,6 +23,13 @@ namespace LuaUi
                 callback(element.get());
         }
 
+        template <class Callback>
+        static void forEachShared(bool menu, Callback callback)
+        {
+            auto& container = menu ? sMenuElements : sGameElements;
+            for (auto& [_, element] : container)
+                callback(element);
+        }
         static void setLayerVisible(std::string_view layer, bool visible);
         static const std::vector<std::string_view>& allLayoutProperties();
 

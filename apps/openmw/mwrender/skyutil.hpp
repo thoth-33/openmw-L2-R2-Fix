@@ -1,7 +1,6 @@
 #ifndef OPENMW_MWRENDER_SKYUTIL_H
 #define OPENMW_MWRENDER_SKYUTIL_H
 
-#include <osg/Material>
 #include <osg/Matrixf>
 #include <osg/Texture2D>
 #include <osg/Transform>
@@ -11,6 +10,7 @@
 #include <osgParticle/Shooter>
 
 #include <components/esm/refid.hpp>
+#include <components/sceneutil/material.hpp>
 #include <components/sceneutil/nodecallback.hpp>
 #include <components/sceneutil/statesetupdater.hpp>
 
@@ -98,15 +98,35 @@ namespace MWRender
             Unspecified
         };
 
+        static constexpr unsigned int phaseToInt(Phase phase)
+        {
+            switch (phase)
+            {
+                case Phase::New:
+                    return 0;
+                case Phase::WaxingCrescent:
+                case Phase::WaningCrescent:
+                    return 1;
+                case Phase::FirstQuarter:
+                case Phase::ThirdQuarter:
+                    return 2;
+                case Phase::WaxingGibbous:
+                case Phase::WaningGibbous:
+                    return 3;
+                case Phase::Full:
+                    return 4;
+                case Phase::Unspecified:
+                    return 0;
+            }
+            return 0;
+        }
+
         float mRotationFromHorizon;
         float mRotationFromNorth;
         Phase mPhase;
         float mShadowBlend;
         float mMoonAlpha;
     };
-
-    osg::ref_ptr<osg::Material> createAlphaTrackingUnlitMaterial();
-    osg::ref_ptr<osg::Material> createUnlitMaterial(osg::Material::ColorMode colorMode = osg::Material::OFF);
 
     class OcclusionCallback
     {

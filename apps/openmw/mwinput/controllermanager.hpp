@@ -98,6 +98,8 @@ namespace MWInput
 
         void resetGuiNavState();
         void syncControllerAxisState();
+        bool mLeftTriggerGuiPressed;
+        bool mRightTriggerGuiPressed;
     };
 }
 #endif

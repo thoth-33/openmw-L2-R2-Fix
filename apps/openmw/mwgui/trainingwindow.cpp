@@ -28,8 +28,7 @@ namespace
     void setTrainingSkillToolTip(MyGUI::Widget* widget, const ESM::Skill& skill, const MWMechanics::NpcStats& stats)
     {
         const MWWorld::ESMStore& store = *MWBase::Environment::get().getESMStore();
-        const ESM::Attribute* attr
-            = store.get<ESM::Attribute>().find(ESM::Attribute::indexToRefId(skill.mData.mAttribute));
+        const ESM::Attribute* attr = store.get<ESM::Attribute>().find(skill.mData.mAttribute);
 
         widget->setUserString("ToolTipDynamic", "Stats");
         widget->setUserString("ToolTipType", "Layout");
@@ -251,8 +250,7 @@ namespace MWGui
         }
 
         // You can not train a skill above its governing attribute
-        if (pcStats.getSkill(skill->mId).getBase()
-            >= pcStats.getAttribute(ESM::Attribute::indexToRefId(skill->mData.mAttribute)).getModified())
+        if (pcStats.getSkill(skill->mId).getBase() >= pcStats.getAttribute(skill->mData.mAttribute).getModified())
         {
             MWBase::Environment::get().getWindowManager()->messageBox("#{sNotifyMessage17}");
             return;

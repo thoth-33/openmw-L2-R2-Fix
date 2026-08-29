@@ -1747,6 +1747,10 @@ Loggar och inställningar som ändras genom startaren och inne i spelet kommer s
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <source>Enable Dynamic Actors support</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Decodes audio to sound closer to the original Xbox.</source>
         <translation type="unfinished"></translation>
     </message>

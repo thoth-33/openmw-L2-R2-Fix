@@ -1506,6 +1506,13 @@
               </property>
              </widget>
             </item>
+              <item row="14" column="0">
+               <widget class="QCheckBox" name="dynamicActorsSupportCheckBox">
+                <property name="text">
+                 <string>Enable Dynamic Actors support</string>
+                </property>
+               </widget>
+              </item>
               <item row="13" column="0">
                <widget class="QCheckBox" name="useZoomOnMapCheckBox">
                 <property name="toolTip">

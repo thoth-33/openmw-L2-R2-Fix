@@ -987,4 +987,57 @@
 
         <Child type="Button" skin="PinUp" offset="0 0 0 0" align="Right Top" name="Button"/>
     </Resource>
+
+    <Resource type="ResourceSkin" name="MW_Window_Pinnable_DialogNoTransp_Resizable" size="256 54">
+        <Property key="TextAlign" value="Center"/>
+        <Property key="MinSize" value="64 64"/>
+
+        <Child type="Widget" skin="BlackBG" offset="4 4 248 46" align="Stretch"/>
+        <Child type="Widget" skin="" offset="4 4 248 46" align="Stretch" name="Client"/>
+
+        <!-- Outer Borders -->
+        <Child type="Widget" skin="TB_T" offset="4 0 248 4" align="Top HStretch" name="Action">
+            <Property key="Scale" value="0 1 0 -1"/>
+        </Child>
+        <Child type="Widget" skin="TB_L" offset="0 4 4 46" align="Left VStretch" name="Action">
+            <Property key="Scale" value="1 0 -1 0"/>
+        </Child>
+        <Child type="Widget" skin="TB_R" offset="252 4 4 46" align="Right VStretch" name="Action">
+            <Property key="Scale" value="0 0 1 0"/>
+        </Child>
+        <Child type="Widget" skin="TB_B" offset="4 50 248 4" align="Bottom HStretch" name="Action">
+            <Property key="Scale" value="0 0 0 1"/>
+        </Child>
+
+        <!-- OB: Top Left -->
+        <Child type="Widget" skin="TB_TL" offset="0 0 4 4" align="Left Top" name="Action">
+            <Property key="Scale" value="1 1 -1 -1"/>
+        </Child>
+        <!-- OB: Top Right -->
+        <Child type="Widget" skin="TB_TR" offset="252 0 4 4" align="Right Top" name="Action">
+            <Property key="Scale" value="0 1 1 -1"/>
+        </Child>
+
+        <!-- OB: Bottom Left -->
+        <Child type="Widget" skin="TB_BL" offset="0 50 4 4" align="Left Bottom" name="Action">
+            <Property key="Scale" value="1 0 -1 1"/>
+        </Child>
+
+        <!-- OB: Bottom Right -->
+        <Child type="Widget" skin="TB_BR" offset="252 50 4 4" align="Right Bottom" name="Action">
+            <Property key="Scale" value="0 0 1 1"/>
+        </Child>
+
+        <!-- Caption -->
+        <Child type="WindowCaption" skin="MW_Caption_Pin" offset="0 0 0 0" align="HStretch Top" name="Caption">
+        </Child>
+
+        <!-- This invisible button makes it possible to move the window by dragging the caption. -->
+        <Child type="Button" offset="0 0 0 0" align="HStretch Top" name="Action">
+            <Property key="SupportDoubleClick" value="1"/>
+            <Property key="Scale" value="1 1 0 0"/>
+        </Child>
+
+        <Child type="Button" skin="PinUp" offset="0 0 0 0" align="Right Top" name="Button"/>
+    </Resource>
 </MyGUI>

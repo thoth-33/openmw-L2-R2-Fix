@@ -26,6 +26,7 @@
                 <Property key="MultiLine" value="true"/>
                 <Property key="WordWrap" value="true"/>
                 <Property key="TextAlign" value="Left Top"/>
+                <UserString key="HStretch" value="true"/>
             </Widget>
         </Widget>
 
@@ -217,6 +218,39 @@
                     <Widget type="TextBox" skin="ProgressText" position="0 0 200 16" align="Stretch" name="SkillProgressText">
                         <Property key="TextAlign" value="Center"/>
                     </Widget>
+                </Widget>
+            </Widget>
+        </Widget>
+
+        <!-- Compact tooltip with title and description beside the icon -->
+        <Widget type="HBox" skin="HUD_Box" position="0 0 0 0" align="Stretch" name="CompactToolTip">
+            <Property key="AutoResize" value="true"/>
+            <Property key="Padding" value="14"/>
+            <Property key="Spacing" value="8"/>
+
+            <Widget type="VBox">
+                <UserString key="VStretch" value="true"/>
+                <Widget type="Widget" skin="" position="8 8 32 32" align="Left Top">
+                    <Widget type="ImageBox" skin="ImageBox" position="0 0 32 32" align="Stretch" name="CompactImageBackground"/>
+                    <Widget type="ImageBox" skin="ImageBox" position="0 0 32 32" align="Stretch" name="CompactImage"/>
+                </Widget>
+                <Widget type="Spacer"/>
+            </Widget>
+
+            <Widget type="VBox">
+                <UserString key="HStretch" value="true"/>
+
+                <Widget type="AutoSizedTextBox" skin="NormalText" position="44 8 0 16" align="Left Top" name="CompactName">
+                    <Property key="TextAlign" value="Left"/>
+                    <UserString key="HStretch" value="true"/>
+                </Widget>
+
+                <Widget type="AutoSizedEditBox" skin="SandText" position="44 24 392 0" align="Left Top" name="CompactDescription">
+                    <Property key="MultiLine" value="true"/>
+                    <Property key="Shrink" value="true"/>
+                    <Property key="WordWrap" value="true"/>
+                    <Property key="TextAlign" value="Left Top"/>
+                    <UserString key="HStretch" value="true"/>
                 </Widget>
             </Widget>
         </Widget>

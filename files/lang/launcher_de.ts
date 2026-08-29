@@ -1726,6 +1726,10 @@ Logs and settings changed through the launcher and in-game will be saved here.</
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <source>Enable Dynamic Actors support</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Decodes audio to sound closer to the original Xbox.</source>
         <translation type="unfinished"></translation>
     </message>

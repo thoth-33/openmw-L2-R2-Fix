@@ -1,9 +1,12 @@
 #ifndef MWLUA_LUAMANAGERIMP_H
 #define MWLUA_LUAMANAGERIMP_H
 
+#include <cstdint>
 #include <filesystem>
 #include <map>
+#include <mutex>
 #include <set>
+#include <vector>
 
 #include <osg/Stats>
 
@@ -60,6 +63,12 @@ namespace MWLua
         // The parallelism can be turned off in the settings.
         void update();
 
+        // \brief Performs one incremental garbage collection step.
+        //
+        // Returns true if the step finished a collection cycle. Touches the Lua state:
+        // never run concurrently with anything else that does.
+        bool gcStep(int steps);
+
         // \brief Executes latency-critical and scene graph related Lua logic.
         //
         // Called by engine.cpp from the main thread between InputManager and MechanicsManager updates.
@@ -89,6 +98,10 @@ namespace MWLua
             mEngineEvents.addToQueue(EngineEvents::OnActivate{ getId(actor), getId(object) });
         }
         void useItem(const MWWorld::Ptr& object, const MWWorld::Ptr& actor, bool force) override;
+        void objectDropped(const MWWorld::Ptr& object, const MWWorld::Ptr& actor, const osg::Vec3f& position,
+            const osg::Quat& rotation) override;
+        void objectPlaced(const MWWorld::Ptr& object, const MWWorld::Ptr& actor, const osg::Vec3f& position,
+            const osg::Quat& rotation) override;
         void animationTextKey(const MWWorld::Ptr& actor, const std::string& key) override;
         void playAnimation(const MWWorld::Ptr& actor, const std::string& groupname,
             const MWRender::AnimPriority& priority, int blendMask, bool autodisable, float speedmult,
@@ -100,8 +113,9 @@ namespace MWLua
         void skillLevelUp(const MWWorld::Ptr& actor, ESM::RefId skillId, std::string_view source) override;
         void jailTimeServed(const MWWorld::Ptr& actor, int days) override;
         void onHit(const MWWorld::Ptr& attacker, const MWWorld::Ptr& victim, const MWWorld::Ptr& weapon,
-            const MWWorld::Ptr& ammo, int attackType, float attackStrength, float damage, bool isHealth,
-            const osg::Vec3f& hitPos, bool successful, MWMechanics::DamageSourceType sourceType) override;
+            const MWWorld::Ptr& ammo, int attackType, float attackStrength, float attackWindUp, float damage,
+            bool isHealth, const osg::Vec3f& hitPos, bool successful,
+            MWMechanics::DamageSourceType sourceType) override;
         void exteriorCreated(MWWorld::CellStore& cell) override
         {
             mEngineEvents.addToQueue(EngineEvents::OnNewExterior{ cell });
@@ -109,9 +123,13 @@ namespace MWLua
         void objectTeleported(const MWWorld::Ptr& ptr) override;
         void questUpdated(const ESM::RefId& questId, int stage) override;
         void uiModeChanged(const MWWorld::Ptr& arg) override;
+        void viewportResized(int width, int height) override;
         void actorDied(const MWWorld::Ptr& actor) override;
         void onDialogueResponse(
             const MWWorld::Ptr& actor, const ESM::DialInfo& info, const ESM::Dialogue& record) override;
+        void applyMagicEffects(ESM::RefId id, const MWWorld::Ptr& caster, ESM::RefNum item, const MWWorld::Ptr& target,
+            const std::vector<int>& effects, bool ignoreReflect, bool ignoreSpellAbsorption, bool stackable,
+            bool isReflect) override;
 
         MWBase::LuaManager::ActorControls* getActorControls(const MWWorld::Ptr&) const override;
 
@@ -182,6 +200,11 @@ namespace MWLua
             const MWWorld::Ptr& target, const std::string& name, const std::optional<sol::table>& data = std::nullopt);
 
         bool isSynchronizedUpdateRunning() const { return mRunningSynchronizedUpdates; }
+
+        void setCustomSkillsForStatsWindow(std::vector<MWBase::LuaManager::CustomSkillForStatsWindow> skills);
+        void clearCustomSkillsForStatsWindow();
+        std::vector<MWBase::LuaManager::CustomSkillForStatsWindow> getCustomSkillsForStatsWindow() const override;
+        std::uint64_t getCustomSkillsForStatsWindowRevision() const override;
 
     private:
         void initConfiguration(bool reload);
@@ -256,6 +279,10 @@ namespace MWLua
         LuaUtil::InputTrigger::Registry mInputTriggers;
 
         LuaUtil::ScriptTracker mScriptTracker;
+
+        mutable std::mutex mCustomSkillsForStatsMutex;
+        std::vector<MWBase::LuaManager::CustomSkillForStatsWindow> mCustomSkillsForStatsWindow;
+        std::uint64_t mCustomSkillsForStatsRevision = 0;
     };
 
 }

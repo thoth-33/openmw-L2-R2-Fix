@@ -1750,6 +1750,10 @@ Logi i ustawienia zmienione za pomocą programu uruchamiającego i w grze zostan
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <source>Enable Dynamic Actors support</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Decodes audio to sound closer to the original Xbox.</source>
         <translation type="unfinished"></translation>
     </message>

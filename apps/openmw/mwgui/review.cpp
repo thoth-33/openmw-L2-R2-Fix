@@ -770,8 +770,7 @@ namespace MWGui
 
             mSkillWidgetMap[skill->mId] = widgets;
 
-            const ESM::Attribute* attr
-                = esmStore.get<ESM::Attribute>().find(ESM::Attribute::indexToRefId(skill->mData.mAttribute));
+            const ESM::Attribute* attr = esmStore.get<ESM::Attribute>().find(skill->mData.mAttribute);
             const std::string attrName = attr ? MyGUI::TextIterator::toTagsString(attr->mName).asUTF8() : std::string();
             const std::string skillName = MyGUI::TextIterator::toTagsString(skill->mName).asUTF8();
             const std::string attributeCaption

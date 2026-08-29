@@ -1,18 +1,23 @@
 #ifndef GAME_MWBASE_LUAMANAGER_H
 #define GAME_MWBASE_LUAMANAGER_H
 
+#include <cstdint>
 #include <filesystem>
 #include <map>
 #include <string>
 #include <variant>
+#include <vector>
 
 #include <SDL_events.h>
+#include <osg/Quat>
+#include <osg/Vec3f>
 
-#include "../mwgui/mode.hpp"
+#include <components/esm3/refnum.hpp>
+#include <components/sdlutil/events.hpp>
+
 #include "../mwmechanics/attacktype.hpp"
 #include "../mwmechanics/damagesourcetype.hpp"
 #include "../mwrender/animationpriority.hpp"
-#include <components/sdlutil/events.hpp>
 
 namespace MWWorld
 {
@@ -72,6 +77,12 @@ namespace MWBase
         virtual void objectRemovedFromScene(const MWWorld::Ptr& ptr) = 0;
         virtual void objectTeleported(const MWWorld::Ptr& ptr) = 0;
         virtual void itemConsumed(const MWWorld::Ptr& consumable, const MWWorld::Ptr& actor) = 0;
+        virtual void objectDropped(const MWWorld::Ptr& object, const MWWorld::Ptr& actor, const osg::Vec3f& position,
+            const osg::Quat& rotation)
+            = 0;
+        virtual void objectPlaced(const MWWorld::Ptr& object, const MWWorld::Ptr& actor, const osg::Vec3f& position,
+            const osg::Quat& rotation)
+            = 0;
         virtual void objectActivated(const MWWorld::Ptr& object, const MWWorld::Ptr& actor) = 0;
         virtual void useItem(const MWWorld::Ptr& object, const MWWorld::Ptr& actor, bool force) = 0;
         virtual void animationTextKey(const MWWorld::Ptr& actor, const std::string& key) = 0;
@@ -86,8 +97,8 @@ namespace MWBase
         virtual void skillLevelUp(const MWWorld::Ptr& actor, ESM::RefId skillId, std::string_view source) = 0;
         virtual void skillUse(const MWWorld::Ptr& actor, ESM::RefId skillId, int useType, float scale) = 0;
         virtual void onHit(const MWWorld::Ptr& attacker, const MWWorld::Ptr& victim, const MWWorld::Ptr& weapon,
-            const MWWorld::Ptr& ammo, int attackType, float attackStrength, float damage, bool isHealth,
-            const osg::Vec3f& hitPos, bool successful, MWMechanics::DamageSourceType)
+            const MWWorld::Ptr& ammo, int attackType, float attackStrength, float attackWindUp, float damage,
+            bool isHealth, const osg::Vec3f& hitPos, bool successful, MWMechanics::DamageSourceType)
             = 0;
         virtual void exteriorCreated(MWWorld::CellStore& cell) = 0;
         virtual void actorDied(const MWWorld::Ptr& actor) = 0;
@@ -97,7 +108,12 @@ namespace MWBase
         virtual void questUpdated(const ESM::RefId& questId, int stage) = 0;
         // `arg` is either forwarded from MWGui::pushGuiMode or empty
         virtual void uiModeChanged(const MWWorld::Ptr& arg) = 0;
+        virtual void viewportResized(int width, int height) = 0;
         virtual void savePermanentStorage(const std::filesystem::path& userConfigPath) = 0;
+        virtual void applyMagicEffects(ESM::RefId id, const MWWorld::Ptr& caster, ESM::RefNum item,
+            const MWWorld::Ptr& target, const std::vector<int>& effects, bool ignoreReflect, bool ignoreSpellAbsorption,
+            bool stackable, bool isReflect)
+            = 0;
 
         // TODO: notify LuaManager about other events
         // virtual void objectOnHit(const MWWorld::Ptr &ptr, float damage, bool ishealth, const MWWorld::Ptr &object,
@@ -173,6 +189,78 @@ namespace MWBase
             = 0;
 
         virtual std::string formatResourceUsageStats() const = 0;
+
+        struct CustomSkillForStatsWindow
+        {
+            struct TooltipProgressBar
+            {
+                float mValue = 0.f;
+                float mMaxValue = 0.f;
+                std::string mLabel;
+            };
+
+            std::string mId;
+            std::string mName;
+            std::string mDescription;
+            std::string mTooltipTitle;
+            std::string mTooltipSubtitle;
+            std::string mIconPath;
+            std::string mIconBackgroundPath;
+            std::string mIconColor;
+            std::string mIconBackgroundColor;
+            std::string mAttributeId;
+            std::string mSubsection;
+            std::string mDisplayValue;
+            std::string mPane;
+            std::string mPlacement;
+            std::string mSectionId;
+            std::string mSectionHeader;
+            std::string mLabelColor;
+            std::string mProgressBarSkin;
+            std::string mProgressBarColor;
+            std::string mProgressBarTexture;
+            float mProgressBarOverlay = -1.f;
+            float mProgressBarOverlayAlpha = -1.f;
+            struct ProgressBarArrow
+            {
+                std::string mTexture;
+                std::string mColor;
+                float mAlpha = 1.f;
+                float mSizeX = 0.f;
+                float mSizeY = 0.f;
+                float mPositionX = 0.f;
+                float mPositionY = 0.f;
+                float mAnchorX = 0.f;
+                float mAnchorY = 0.f;
+                bool operator==(const ProgressBarArrow&) const = default;
+            };
+            ProgressBarArrow mProgressBarArrow;
+            std::vector<float> mProgressBarMarkers;
+            struct ProgressBarBottomOverlay
+            {
+                float mWidth = 0.f;
+                float mHeight = 0.f;
+                float mPositionX = 0.f;
+                float mAnchorX = 0.f;
+                std::string mColor;
+                std::string mTexture;
+                float mAlpha = 1.f;
+                bool operator==(const ProgressBarBottomOverlay&) const = default;
+            };
+            std::vector<ProgressBarBottomOverlay> mProgressBarBottomOverlays;
+            int mIndent = 0;
+            int mBase = 0;
+            int mModified = 0;
+            float mProgress = 0.f; // [0..1]
+            int mMaxLevel = 100; // < 0 means no max
+            int mOrder = 0;
+            bool mShowProgress = true;
+            bool mVisible = true;
+            std::vector<TooltipProgressBar> mTooltipProgressBars;
+        };
+
+        virtual std::vector<CustomSkillForStatsWindow> getCustomSkillsForStatsWindow() const = 0;
+        virtual std::uint64_t getCustomSkillsForStatsWindowRevision() const = 0;
     };
 
 }

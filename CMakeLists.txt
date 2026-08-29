@@ -80,9 +80,9 @@ endif()
 message(STATUS "Configuring OpenMW...")
 
 set(OPENMW_VERSION_MAJOR 0)
-set(OPENMW_VERSION_MINOR 51)
+set(OPENMW_VERSION_MINOR 52)
 set(OPENMW_VERSION_RELEASE 0)
-set(OPENMW_LUA_API_REVISION 129)
+set(OPENMW_LUA_API_REVISION 150)
 set(OPENMW_POSTPROCESSING_API_REVISION 5)
 
 set(OPENMW_VERSION_COMMITHASH "")
@@ -166,9 +166,6 @@ option(OPENMW_USE_SYSTEM_GOOGLETEST "Use system Google Test library." OFF)
 
 option(OPENMW_UNITY_BUILD "Use fewer compilation units to speed up compile time" FALSE)
 option(OPENMW_LTO_BUILD "Build OpenMW with Link-Time Optimization (Needs ~2GB of RAM)" OFF)
-
-# OS X deployment
-option(OPENMW_OSX_DEPLOYMENT OFF)
 
 if (CMAKE_GENERATOR MATCHES "Visual Studio")
     if (OPENMW_MSBUILD_COMPILER_OVERRIDE)
@@ -280,6 +277,12 @@ if (USE_QT)
     find_package(QT REQUIRED COMPONENTS Core NAMES Qt6)
     find_package(Qt6 COMPONENTS Core Widgets Network OpenGL OpenGLWidgets LinguistTools Svg REQUIRED)
     message(STATUS "Using Qt${QT_VERSION}")
+
+    if (WIN32)
+        get_target_property(QT_QMAKE_EXECUTABLE Qt::qmake IMPORTED_LOCATION)
+        get_filename_component(QT_BIN_DIR "${QT_QMAKE_EXECUTABLE}" DIRECTORY)
+        find_program(WINDEPLOYQT_EXECUTABLE windeployqt HINTS "${QT_BIN_DIR}" REQUIRED)
+    endif()
 endif()
 
 set(USED_OSG_COMPONENTS
@@ -304,16 +307,6 @@ set(USED_OSG_PLUGINS
     osgdb_png
     osgdb_serializers_osg
     osgdb_tga)
-
-if(NOT COLLADA_DOM_VERSION_MAJOR)
-    set(COLLADA_DOM_VERSION_MAJOR 2)
-endif()
-
-if(NOT COLLADA_DOM_VERSION_MINOR)
-    set(COLLADA_DOM_VERSION_MINOR 5)
-endif()
-
-find_package(collada_dom 2.5)
 
 option(OPENMW_USE_SYSTEM_ICU "Use system ICU library instead of internal. If disabled, requires autotools" ON)
 if(OPENMW_USE_SYSTEM_ICU)
@@ -348,31 +341,28 @@ find_package(FFmpeg REQUIRED COMPONENTS AVCODEC AVFORMAT AVUTIL SWSCALE SWRESAMP
 if(FFmpeg_FOUND)
     SET(FFVER_OK TRUE)
 
-    # Can not detect FFmpeg version on Windows or Android for now
-    if (NOT WIN32 AND NOT ANDROID)
-        if(FFmpeg_AVFORMAT_VERSION VERSION_LESS "57.56.100")
-            message(STATUS "libavformat is too old! (${FFmpeg_AVFORMAT_VERSION}, wanted 57.56.100)")
-            set(FFVER_OK FALSE)
-        endif()
-        if(FFmpeg_AVCODEC_VERSION VERSION_LESS "57.64.100")
-            message(STATUS "libavcodec is too old! (${FFmpeg_AVCODEC_VERSION}, wanted 57.64.100)")
-            set(FFVER_OK FALSE)
-        endif()
-        if(FFmpeg_AVUTIL_VERSION VERSION_LESS "55.34.100")
-            message(STATUS "libavutil is too old! (${FFmpeg_AVUTIL_VERSION}, wanted 55.34.100)")
-            set(FFVER_OK FALSE)
-        endif()
-        if(FFmpeg_SWSCALE_VERSION VERSION_LESS "4.2.100")
-            message(STATUS "libswscale is too old! (${FFmpeg_SWSCALE_VERSION}, wanted 4.2.100)")
-            set(FFVER_OK FALSE)
-        endif()
-        if(FFmpeg_SWRESAMPLE_VERSION VERSION_LESS "2.3.100")
-            message(STATUS "libswresample is too old! (${FFmpeg_SWRESAMPLE_VERSION}, wanted 2.3.100)")
-            set(FFVER_OK FALSE)
-        endif()
+    if(FFmpeg_AVFORMAT_VERSION VERSION_LESS "57.56.100")
+        message(STATUS "libavformat is too old! (${FFmpeg_AVFORMAT_VERSION}, wanted 57.56.100)")
+        set(FFVER_OK FALSE)
+    endif()
+    if(FFmpeg_AVCODEC_VERSION VERSION_LESS "57.64.100")
+        message(STATUS "libavcodec is too old! (${FFmpeg_AVCODEC_VERSION}, wanted 57.64.100)")
+        set(FFVER_OK FALSE)
+    endif()
+    if(FFmpeg_AVUTIL_VERSION VERSION_LESS "55.34.100")
+        message(STATUS "libavutil is too old! (${FFmpeg_AVUTIL_VERSION}, wanted 55.34.100)")
+        set(FFVER_OK FALSE)
+    endif()
+    if(FFmpeg_SWSCALE_VERSION VERSION_LESS "4.2.100")
+        message(STATUS "libswscale is too old! (${FFmpeg_SWSCALE_VERSION}, wanted 4.2.100)")
+        set(FFVER_OK FALSE)
+    endif()
+    if(FFmpeg_SWRESAMPLE_VERSION VERSION_LESS "2.3.100")
+        message(STATUS "libswresample is too old! (${FFmpeg_SWRESAMPLE_VERSION}, wanted 2.3.100)")
+        set(FFVER_OK FALSE)
     endif()
 
-    if(NOT FFVER_OK AND NOT APPLE)  # unable to detect on version on MacOS < 11.0
+    if(NOT FFVER_OK)
         message(FATAL_ERROR "FFmpeg version is too old, 3.2 is required" )
     endif()
 endif()
@@ -475,6 +465,18 @@ endif()
 include_directories(BEFORE SYSTEM ${OPENSCENEGRAPH_INCLUDE_DIRS})
 
 if(OSG_STATIC)
+    if(NOT COLLADA_DOM_VERSION_MAJOR)
+        set(COLLADA_DOM_VERSION_MAJOR 2)
+    endif()
+
+    if(NOT COLLADA_DOM_VERSION_MINOR)
+        set(COLLADA_DOM_VERSION_MINOR 5)
+    endif()
+
+    find_package(collada_dom 2.5)
+
+    link_directories(${COLLADA_DOM_LIBRARY_DIRS})
+
     add_compile_definitions(OSG_LIBRARY_STATIC)
 endif()
 
@@ -489,6 +491,27 @@ find_package(Boost 1.70.0 CONFIG REQUIRED COMPONENTS ${BOOST_COMPONENTS} OPTIONA
 
 if(OPENMW_USE_SYSTEM_MYGUI)
     find_package(MyGUI 3.4.3 REQUIRED)
+
+    if (WIN32 AND NOT MYGUI_STATIC)
+        foreach(_MYGUI_LIBRARY_PATH ${MyGUI_LIBRARIES})
+            if (EXISTS "${_MYGUI_LIBRARY_PATH}" AND "${_MYGUI_LIBRARY_PATH}" MATCHES "\\.lib$")
+                get_filename_component(_MYGUI_LIBRARY_DIR "${_MYGUI_LIBRARY_PATH}" DIRECTORY)
+                get_filename_component(_MYGUI_DLL_NAME "${_MYGUI_LIBRARY_PATH}" NAME_WE)
+
+                foreach(_MYGUI_BIN_HINT "." "../bin" "../bin/Release")
+                    set(_MYGUI_DLL_CANDIDATE "${_MYGUI_LIBRARY_DIR}/${_MYGUI_BIN_HINT}/${_MYGUI_DLL_NAME}.dll")
+                    if (EXISTS "${_MYGUI_DLL_CANDIDATE}")
+                        set(MYGUI_ENGINE_DLL "${_MYGUI_DLL_CANDIDATE}")
+                        break()
+                    endif()
+                endforeach()
+
+                if (MYGUI_ENGINE_DLL)
+                    break()
+                endif()
+            endif()
+        endforeach()
+    endif()
 endif()
 find_package(SDL2 2.0.20 REQUIRED)
 find_package(OpenAL REQUIRED)
@@ -524,8 +547,6 @@ include_directories(
 )
 include_directories(".")
 
-link_directories(${COLLADA_DOM_LIBRARY_DIRS})
-
 if(MYGUI_STATIC)
     add_compile_definitions(MYGUI_STATIC)
 endif (MYGUI_STATIC)
@@ -550,9 +571,7 @@ if (APPLE)
     set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${APP_BUNDLE_DIR}/Contents/MacOS")
     set(CMAKE_LIBRARY_OUTPUT_DIRECTORY "${APP_BUNDLE_DIR}/Contents/MacOS")
 
-    if (OPENMW_OSX_DEPLOYMENT)
-        SET(CMAKE_INSTALL_RPATH_USE_LINK_PATH TRUE)
-    endif()
+    SET(CMAKE_INSTALL_RPATH_USE_LINK_PATH TRUE)
 else (APPLE)
     set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${OpenMW_BINARY_DIR}")
     set(CMAKE_LIBRARY_OUTPUT_DIRECTORY "${OpenMW_BINARY_DIR}")
@@ -803,7 +822,7 @@ endif()
 set(CPACK_PACKAGE_FILE_NAME "${CPACK_PACKAGE_NAME}-${CPACK_PACKAGE_VERSION}-${CUSTOM_CPACK_OS_NAME}-${CUSTOM_CPACK_ARCHITECTURE}")
 
 # Apple bundling
-if (OPENMW_OSX_DEPLOYMENT AND APPLE)
+if (APPLE)
     if(CMAKE_VERSION VERSION_LESS 3.19)
         message(FATAL_ERROR "macOS packaging requires CMake 3.19 or higher to sign macOS app bundles.")
     endif()
@@ -959,7 +978,52 @@ elseif(NOT APPLE)
                                                                               PATTERN "symstore-venv" EXCLUDE
                                                                               PATTERN "Testing" EXCLUDE
                                                                               PATTERN "tests_output" EXCLUDE
-                                                                              PATTERN "try-compile")
+                                                                              PATTERN "try-compile" EXCLUDE)
+        INSTALL(FILES "${INSTALL_SOURCE}/lib/yaml-cpp.dll" DESTINATION "." OPTIONAL)
+        if (MYGUI_ENGINE_DLL)
+            INSTALL(FILES "${MYGUI_ENGINE_DLL}" DESTINATION ".")
+        endif()
+        if (DEFINED VCPKG_INSTALLED_DIR AND DEFINED VCPKG_TARGET_TRIPLET)
+            INSTALL(DIRECTORY "${VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}/bin/"
+                DESTINATION "."
+                FILES_MATCHING PATTERN "*.dll")
+            INSTALL(DIRECTORY "${VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}/bin/Release/"
+                DESTINATION "."
+                FILES_MATCHING PATTERN "*.dll")
+        endif()
+
+        if (USE_QT)
+            install(CODE "
+                if (EXISTS \"${WINDEPLOYQT_EXECUTABLE}\")
+                    set(_QT_DEPLOY_ARGS --release --no-compiler-runtime --dir \"\${CMAKE_INSTALL_PREFIX}\")
+
+                    if (EXISTS \"\${CMAKE_INSTALL_PREFIX}/openmw-cs.exe\")
+                        execute_process(COMMAND \"${WINDEPLOYQT_EXECUTABLE}\" \${_QT_DEPLOY_ARGS} \"\${CMAKE_INSTALL_PREFIX}/openmw-cs.exe\"
+                                        RESULT_VARIABLE _OPENCS_DEPLOY_RESULT)
+                        if (NOT _OPENCS_DEPLOY_RESULT EQUAL 0)
+                            message(FATAL_ERROR \"windeployqt failed for openmw-cs.exe\")
+                        endif()
+                    endif()
+
+                    if (EXISTS \"\${CMAKE_INSTALL_PREFIX}/openmw-launcher.exe\")
+                        execute_process(COMMAND \"${WINDEPLOYQT_EXECUTABLE}\" \${_QT_DEPLOY_ARGS} \"\${CMAKE_INSTALL_PREFIX}/openmw-launcher.exe\"
+                                        RESULT_VARIABLE _LAUNCHER_DEPLOY_RESULT)
+                        if (NOT _LAUNCHER_DEPLOY_RESULT EQUAL 0)
+                            message(FATAL_ERROR \"windeployqt failed for openmw-launcher.exe\")
+                        endif()
+                    endif()
+
+                    if (EXISTS \"\${CMAKE_INSTALL_PREFIX}/openmw-wizard.exe\")
+                        execute_process(COMMAND \"${WINDEPLOYQT_EXECUTABLE}\" \${_QT_DEPLOY_ARGS} \"\${CMAKE_INSTALL_PREFIX}/openmw-wizard.exe\"
+                                        RESULT_VARIABLE _WIZARD_DEPLOY_RESULT)
+                        if (NOT _WIZARD_DEPLOY_RESULT EQUAL 0)
+                            message(FATAL_ERROR \"windeployqt failed for openmw-wizard.exe\")
+                        endif()
+                    endif()
+                endif()
+            ")
+        endif()
+
         INSTALL(DIRECTORY "${INSTALL_SOURCE}/" DESTINATION "." CONFIGURATIONS Debug;RelWithDebInfo FILES_MATCHING PATTERN "*.pdb"
                                                                                                                   PATTERN ".cmake" EXCLUDE
                                                                                                                   PATTERN ".qt" EXCLUDE
@@ -978,7 +1042,7 @@ elseif(NOT APPLE)
                                                                                                                   PATTERN "symstore-venv" EXCLUDE
                                                                                                                   PATTERN "Testing" EXCLUDE
                                                                                                                   PATTERN "tests_output" EXCLUDE
-                                                                                                                  PATTERN "try-compile")
+                                                                                                                  PATTERN "try-compile" EXCLUDE)
         INSTALL(FILES "${INSTALL_SOURCE}/openmw.cfg.install" DESTINATION "." RENAME "openmw.cfg")
         INSTALL(FILES "${OpenMW_SOURCE_DIR}/CHANGELOG.md" DESTINATION "." RENAME "CHANGELOG.txt")
         INSTALL(FILES "${OpenMW_SOURCE_DIR}/README.md" DESTINATION "." RENAME "README.txt")
@@ -1091,7 +1155,7 @@ elseif(NOT APPLE)
         # Install resources
         INSTALL(DIRECTORY "${INSTALL_SOURCE}/resources" DESTINATION "${DATADIR}" COMPONENT "Resources")
     endif(WIN32)
-endif(OPENMW_OSX_DEPLOYMENT AND APPLE)
+endif(APPLE)
 
 # what is necessary to build documentation
 if ( BUILD_DOCS )
@@ -1128,20 +1192,41 @@ if (USE_QT)
     file(GLOB COMPONENTS_TS_FILES ${CMAKE_SOURCE_DIR}/files/lang/components_*.ts)
     get_target_property(QT_LUPDATE_EXECUTABLE Qt::lupdate IMPORTED_LOCATION)
     add_custom_target(translations
-    COMMAND ${QT_LUPDATE_EXECUTABLE} -locations none ${CMAKE_SOURCE_DIR}/components/contentselector ${CMAKE_SOURCE_DIR}/components/process -ts ${COMPONENTS_TS_FILES}
-    WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}/components
-    VERBATIM
-    COMMAND_EXPAND_LISTS
+        COMMAND ${QT_LUPDATE_EXECUTABLE} -locations none ${CMAKE_SOURCE_DIR}/components/contentselector ${CMAKE_SOURCE_DIR}/components/process -ts ${COMPONENTS_TS_FILES}
+        WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}/components
+        VERBATIM
+        COMMAND_EXPAND_LISTS
+        BYPRODUCTS ${COMPONENTS_TS_FILES}
 
-    COMMAND ${QT_LUPDATE_EXECUTABLE} -locations none ${CMAKE_SOURCE_DIR}/apps/wizard -ts ${WIZARD_TS_FILES}
-    WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}/apps/wizard
-    VERBATIM
-    COMMAND_EXPAND_LISTS
+        COMMAND ${QT_LUPDATE_EXECUTABLE} -locations none ${CMAKE_SOURCE_DIR}/apps/wizard -ts ${WIZARD_TS_FILES}
+        WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}/apps/wizard
+        VERBATIM
+        COMMAND_EXPAND_LISTS
+        BYPRODUCTS ${WIZARD_TS_FILES}
 
-    COMMAND ${QT_LUPDATE_EXECUTABLE} -locations none ${CMAKE_SOURCE_DIR}/apps/launcher -ts ${LAUNCHER_TS_FILES}
-    WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}/apps/launcher
-    VERBATIM
-    COMMAND_EXPAND_LISTS)
+        COMMAND ${QT_LUPDATE_EXECUTABLE} -locations none ${CMAKE_SOURCE_DIR}/apps/launcher -ts ${LAUNCHER_TS_FILES}
+        WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}/apps/launcher
+        VERBATIM
+        COMMAND_EXPAND_LISTS
+        BYPRODUCTS ${LAUNCHER_TS_FILES}
+    )
+
+    add_custom_target(purge-obsolete-translations
+        COMMAND ${QT_LUPDATE_EXECUTABLE} -locations none -no-obsolete ${CMAKE_SOURCE_DIR}/components/contentselector ${CMAKE_SOURCE_DIR}/components/process -ts ${COMPONENTS_TS_FILES}
+        WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}/components
+        VERBATIM
+        COMMAND_EXPAND_LISTS
+
+        COMMAND ${QT_LUPDATE_EXECUTABLE} -locations none -no-obsolete ${CMAKE_SOURCE_DIR}/apps/wizard -ts ${WIZARD_TS_FILES}
+        WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}/apps/wizard
+        VERBATIM
+        COMMAND_EXPAND_LISTS
+
+        COMMAND ${QT_LUPDATE_EXECUTABLE} -locations none -no-obsolete ${CMAKE_SOURCE_DIR}/apps/launcher -ts ${LAUNCHER_TS_FILES}
+        WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}/apps/launcher
+        VERBATIM
+        COMMAND_EXPAND_LISTS
+    )
 
     if (BUILD_LAUNCHER OR BUILD_WIZARD)
         if (APPLE)
